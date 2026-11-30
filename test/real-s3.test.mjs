@@ -56,6 +56,24 @@ async function createBucket() {
 test('against a real S3-compatible server', { skip: settings ? false : 'S3_TEST_ENDPOINT is not set' }, async (t) => {
   if (settings.addressing === 'path') await createBucket();
   const s3 = new S3Client(settings);
+  // A server that has only just started can answer before it is able to store
+  // anything: a first write may fail, or (seen with SeaweedFS) be accepted and
+  // then not read back as written. Wait until it returns what it was just
+  // given, using a new object each time in case a failed one stays damaged.
+  let problem = null;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const key = `${prefix}/ready-${attempt}`;
+    try {
+      await s3.put(key, utf8(`ready ${key}`));
+      const back = await s3.get(key);
+      problem = back && fromUtf8(back) === `ready ${key}` ? null : 'what was written did not read back the same';
+      if (!problem) break;
+    } catch (err) {
+      problem = err.message;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  assert.equal(problem, null, 'the server became ready');
   t.after(async () => {
     for (const key of (await s3.list({ prefix: `${prefix}/` })).keys) await s3.delete(key);
   });

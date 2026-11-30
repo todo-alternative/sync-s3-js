@@ -39,7 +39,8 @@ jobs:
           package-manager-cache: false
       # SeaweedFS, with the test credentials from test/seaweedfs-s3.json. A
       # plain "docker run" rather than a service container, because the image
-      # needs arguments. The test waits for the server to be ready.
+      # needs arguments. The test waits until the server, which is still
+      # starting when this step returns, can actually store objects.
       - name: Start SeaweedFS
         id: seaweedfs
         run: >
