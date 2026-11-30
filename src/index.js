@@ -11,7 +11,7 @@ export { generateSecret, isSecret, deriveKeys, seal, open, SealError } from './c
 export { normalizeConfig, encodeSetupCode, decodeSetupCode } from './config.js';
 
 // A sync engine for a replica and a configuration (see config.js).
-// options: { fetch, compactAfter, objects } for tests and tuning.
+// options: { fetch, objects, compactAfter, retryFor, retryAtLeast, now } for tests and tuning.
 export async function createSync({ replica, config, ...options }) {
   const c = normalizeConfig(config);
   const { key, vaultId } = await deriveKeys(c.secret);
@@ -24,6 +24,6 @@ export async function createSync({ replica, config, ...options }) {
     vaultId,
     prefix,
     target: `${c.endpoint}/${c.bucket}/${prefix}${vaultId}`,
-    ...(options.compactAfter ? { compactAfter: options.compactAfter } : {}),
+    ...Object.fromEntries(['compactAfter', 'retryFor', 'retryAtLeast', 'now'].filter((k) => options[k] !== undefined).map((k) => [k, options[k]])),
   });
 }

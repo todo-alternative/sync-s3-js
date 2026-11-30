@@ -9,7 +9,7 @@ export const baseConfig = (secret = generateSecret()) => ({
 // All devices in a test share one simulated wall clock unless given their own.
 export async function makeDevice({ objects, config, clock = { t: Date.UTC(2026, 10, 29, 9) }, backend = new MemoryBackend(), ...options }) {
   const store = await TodoStore.open({ backend, now: () => clock.t++ });
-  const engine = await createSync({ replica: store.replica, config, objects, ...options });
+  const engine = await createSync({ replica: store.replica, config, objects, now: () => clock.t, ...options });
   return { store, engine, backend, clock, id: store.replica.deviceId, sync: () => engine.sync() };
 }
 

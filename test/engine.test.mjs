@@ -136,7 +136,121 @@ test('if fetched records cannot be stored, they are fetched again next time', as
   assert.deepEqual(titles(restarted), ['Important news']);
 });
 
-test('unreadable objects are skipped with a warning; newer formats wait', async () => {
+const DAY = 24 * 3600 * 1000;
+
+test('junk in the storage does not hold anything up, and is given up on only after days', async () => {
+  const objects = new MemoryObjectStore();
+  const config = baseConfig();
+  const { key, vaultId } = await deriveKeys(config.secret);
+  const a = await makeDevice({ objects, config });
+  const b = await makeDevice({ objects, config, compactAfter: 3 });
+  a.store.addTask({ title: 'First' });
+  await a.sync();
+  const mine = `user/${vaultId}/${a.id}/`;
+
+  // Three kinds of junk in a's stream, then a good object after them.
+  await objects.put(`${mine}0000000002`, utf8('not ours at all'));
+  const { key: wrongKey } = await deriveKeys(generateSecret());
+  await objects.put(`${mine}0000000003`, await seal(wrongKey, `${vaultId}/${a.id}/0000000003`, utf8('{}')));
+  await objects.put(`${mine}0000000004`, await seal(key, `${vaultId}/${a.id}/0000000004`, utf8('{"v":1,"records":"nope"}')));
+  await objects.put(`${mine}notes.txt`, utf8('stray file'));
+  // Move a's own numbering past them, as if it had written them.
+  const state = await a.store.replica.getMeta('sync.state');
+  state.targets[state.current].seq = 4;
+  await a.store.replica.setMeta('sync.state', state);
+  a.store.addTask({ title: 'Second' });
+  await a.sync();
+
+  assert.deepEqual((await b.sync()).warnings, []);
+  assert.deepEqual(titles(b), ['First', 'Second'], 'what follows the junk arrives at once');
+
+  // b keeps trying, quietly, and meanwhile its compactions leave the junk
+  // alone: it has not merged those objects, so it may not delete them.
+  for (let i = 0; i < 8; i++) {
+    b.clock.t += DAY / 4;
+    b.store.addTask({ title: `b${i}` });
+    assert.deepEqual((await b.sync()).warnings, []);
+  }
+  const left = puts(objects).filter((k) => k.startsWith(mine)).map((k) => k.slice(mine.length)).sort();
+  assert.deepEqual(left, ['0000000002', '0000000003', '0000000004', '0000000005', 'notes.txt'], 'covered only up to the first unread object');
+
+  // After three days of failing, they are given up on, and can be cleaned up.
+  b.clock.t += 2 * DAY;
+  const gaveUp = await b.sync();
+  assert.equal(gaveUp.warnings.length, 3);
+  assert.match(gaveUp.warnings[0], /Gave up on an object in the storage that could not be read/);
+  assert.deepEqual((await b.sync()).warnings, [], 'and are not mentioned again');
+  for (let i = 0; i < 4; i++) {
+    b.store.addTask({ title: `later${i}` });
+    await b.sync();
+  }
+  assert.deepEqual(puts(objects).filter((k) => k.startsWith(mine)).map((k) => k.slice(mine.length)), ['notes.txt']);
+  await a.sync();
+  assert.equal(contents(a), contents(b));
+});
+
+test('an object the store briefly returns wrongly is not lost', async () => {
+  const objects = new MemoryObjectStore();
+  const config = baseConfig();
+  const a = await makeDevice({ objects, config });
+  const b = await makeDevice({ objects, config, compactAfter: 2 });
+  a.store.addTask({ title: 'Garbled at first' });
+  await a.sync();
+  a.store.addTask({ title: 'Read fine' });
+  await a.sync();
+  const [firstKey] = puts(objects);
+
+  // The store serves rubbish for a's first object for a while.
+  const realGet = objects.get.bind(objects);
+  let broken = true;
+  objects.get = async (k) => (broken && k === firstKey ? utf8('<html>502 Bad Gateway</html>') : realGet(k));
+
+  assert.deepEqual(await b.sync(), { pulled: 1, pushed: 0, compacted: true, warnings: [] });
+  assert.deepEqual(titles(b), ['Read fine']);
+  assert.ok(puts(objects).includes(firstKey), 'compaction did not delete the object it could not read');
+  b.store.addTask({ title: 'From b meanwhile' });
+  await b.sync();
+  assert.ok(puts(objects).includes(firstKey));
+
+  broken = false;
+  assert.equal((await b.sync()).pulled, 1);
+  assert.deepEqual(titles(b), ['From b meanwhile', 'Garbled at first', 'Read fine']);
+  await settle([a, b]);
+  assert.equal(contents(a), contents(b));
+  const c = await makeDevice({ objects, config });
+  await c.sync();
+  assert.equal(contents(c), contents(a));
+});
+
+test('an unread object that another device compacts away arrives by that route', async () => {
+  const objects = new MemoryObjectStore();
+  const config = baseConfig();
+  const a = await makeDevice({ objects, config });
+  const b = await makeDevice({ objects, config });
+  const compactor = await makeDevice({ objects, config, compactAfter: 2 });
+  a.store.addTask({ title: 'Hard to read' });
+  await a.sync();
+  const [key] = puts(objects);
+
+  const realGet = objects.get.bind(objects);
+  let brokenForB = true;
+  objects.get = async (k) => (brokenForB && k === key ? utf8('garbage') : realGet(k));
+  await b.sync();
+  assert.deepEqual(titles(b), []);
+
+  // Another device, which reads it fine, compacts: the object is deleted.
+  brokenForB = false;
+  a.store.addTask({ title: 'Another' });
+  await a.sync();
+  assert.equal((await compactor.sync()).compacted, true);
+  assert.ok(!puts(objects).includes(key));
+  assert.deepEqual((await b.sync()).warnings, []);
+  assert.deepEqual(titles(b), ['Another', 'Hard to read']);
+  const state = await b.store.replica.getMeta('sync.state');
+  assert.deepEqual(state.targets[state.current].retry, {}, 'nothing left to retry');
+});
+
+test('objects in a newer format wait for the app to be updated', async () => {
   const objects = new MemoryObjectStore();
   const config = baseConfig();
   const { key, vaultId } = await deriveKeys(config.secret);
@@ -145,39 +259,19 @@ test('unreadable objects are skipped with a warning; newer formats wait', async 
   a.store.addTask({ title: 'First' });
   await a.sync();
   const mine = `user/${vaultId}/${a.id}/`;
-
-  // Junk in a's stream, then a good object after it.
-  await objects.put(`${mine}0000000002`, utf8('not ours at all'));
-  const { key: wrongKey } = await deriveKeys(generateSecret());
-  await objects.put(`${mine}0000000003`, await seal(wrongKey, `${vaultId}/${a.id}/0000000003`, utf8('{}')));
-  await objects.put(`${mine}0000000004`, await seal(key, `${vaultId}/${a.id}/0000000004`, utf8('{"v":1,"records":"nope"}')));
-  await objects.put(`${mine}notes.txt`, utf8('stray file'));
-  // Move a's own numbering past them, as if it had written them.
-  const skipTo = async (seq) => {
-    const state = await a.store.replica.getMeta('sync.state');
-    state.targets[state.current].seq = seq;
-    await a.store.replica.setMeta('sync.state', state);
-  };
-  await skipTo(4);
-  a.store.addTask({ title: 'Second' });
+  await objects.put(`${mine}0000000002`, await seal(key, `${vaultId}/${a.id}/0000000002`, utf8(JSON.stringify({ v: 2, records: [], shiny: true }))));
+  const state = await a.store.replica.getMeta('sync.state');
+  state.targets[state.current].seq = 2;
+  await a.store.replica.setMeta('sync.state', state);
+  a.store.addTask({ title: 'After the new format' });
   await a.sync();
 
-  const result = await b.sync();
-  assert.equal(result.warnings.length, 3);
-  assert.match(result.warnings[0], /Skipped an unreadable object/);
-  assert.deepEqual(titles(b), ['First', 'Second']);
-  assert.deepEqual((await b.sync()).warnings, [], 'they are not looked at again');
-
-  // An object in a format from the future is left alone, with what follows it.
-  const future = JSON.stringify({ v: 2, records: [], shiny: true });
-  await objects.put(`${mine}0000000006`, await seal(key, `${vaultId}/${a.id}/0000000006`, utf8(future)));
-  await skipTo(6);
-  a.store.addTask({ title: 'Third' });
-  await a.sync();
   const waiting = await b.sync();
   assert.match(waiting.warnings[0], /newer version of the app/);
-  assert.deepEqual(titles(b), ['First', 'Second']);
-  assert.match((await b.sync()).warnings[0], /newer version/, 'it keeps saying so until updated');
+  assert.deepEqual(titles(b), ['First'], 'nothing after it is read either, since it may depend on it');
+  b.clock.t += 30 * DAY;
+  assert.match((await b.sync()).warnings[0], /newer version/, 'it keeps saying so, however long, until updated');
+  assert.deepEqual(titles(b), ['First']);
 });
 
 test('devices with a different secret share a bucket without seeing each other', async () => {

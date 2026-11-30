@@ -5,7 +5,8 @@
 // run sync rounds. The rounds are interleaved at every request to the object
 // store: the simulation holds each request and decides which one happens
 // next. It also makes requests fail, makes uploads and deletions succeed
-// without the device hearing back, crashes and restarts devices mid-round,
+// without the device hearing back, returns rubbish or half an object for some
+// reads, crashes and restarts devices mid-round,
 // adds devices part-way through, and gives every device a different and
 // occasionally backward-jumping clock. Compaction thresholds are small, so
 // devices often compact at the same time as each other and as everything else.
@@ -48,7 +49,7 @@ async function simulate(seed, { steps = 1200 } = {}) {
   const config = { endpoint: 'https://storage.test', bucket: 'bucket', prefix: 'p', accessKeyId: 'a', secretAccessKey: 's', secret: generateSecret() };
   const oracle = new Map();
   const devices = [];
-  const stats = { edits: 0, rounds: 0, failed: 0, crashes: 0, compactions: 0, requests: 0 };
+  const stats = { edits: 0, rounds: 0, failed: 0, crashes: 0, compactions: 0, requests: 0, garbled: 0 };
   let calm = false; // true once the faults stop: requests then happen at once
   let wallClock = Date.UTC(2026, 5, 1);
 
@@ -73,6 +74,11 @@ async function simulate(seed, { steps = 1200 } = {}) {
     if (chance(0.03)) return reject(new Error('simulated: request failed'));
     const result = await objects[op](...args);
     if ((op === 'put' || op === 'delete') && chance(0.06)) return reject(new Error('simulated: response lost'));
+    // The store returns something other than the object asked for.
+    if (op === 'get' && result && chance(0.04)) {
+      stats.garbled++;
+      return resolve(chance(0.5) ? new TextEncoder().encode('<html>502 Bad Gateway</html>') : result.slice(0, Math.floor(result.length / 2)));
+    }
     return resolve(result);
   }
 
@@ -227,7 +233,7 @@ test('simulation: every edit reaches every device, whatever happens along the wa
   const seeds = process.env.SIM_SEED
     ? [Number(process.env.SIM_SEED)]
     : Array.from({ length: Number(process.env.SIM_RUNS || 100) }, (_, i) => i + 1);
-  const total = { edits: 0, rounds: 0, failed: 0, crashes: 0, compactions: 0, requests: 0, records: 0 };
+  const total = { edits: 0, rounds: 0, failed: 0, crashes: 0, compactions: 0, requests: 0, garbled: 0, records: 0 };
   for (const seed of seeds) {
     const stats = await simulate(seed);
     for (const k of Object.keys(total)) total[k] += stats[k];
@@ -239,5 +245,6 @@ test('simulation: every edit reaches every device, whatever happens along the wa
     assert.ok(per('edits') > 100 && per('rounds') > 80, 'plenty of edits and sync rounds');
     assert.ok(per('failed') > 5 && per('crashes') > 5, 'plenty of failures and crashes');
     assert.ok(per('compactions') > 3, 'plenty of compactions');
+    assert.ok(per('garbled') > 3, 'plenty of garbled reads');
   }
 });
