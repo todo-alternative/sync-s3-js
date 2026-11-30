@@ -1,0 +1,429 @@
+// The task manager's data model, on top of a Replica.
+//
+// Three record types:
+//
+//   list  { name, order, createdAt, deleted }
+//   task  { listId, title, note, important, completedAt, myDay, dueDate,
+//           order, createdAt, deleted }
+//   step  { taskId, title, completed, order, createdAt, deleted }
+//
+// Notes on the model:
+//
+// - Every task belongs to a list. The built-in "Tasks" list has the fixed id
+//   INBOX and no record of its own, so every device agrees on it without
+//   having to sync anything.
+// - `myDay` holds the date the task was added to My Day. It is in My Day only
+//   while that is today's date, so My Day empties itself overnight.
+// - `completedAt` is a time (ms) or null. `dueDate` is 'YYYY-MM-DD' or null.
+// - Deleting a list hides its tasks, and deleting a task hides its steps, by
+//   derivation: only the one record is marked deleted.
+// - `order` is a fractional key (see order.js).
+//
+// Reads return plain view objects, rebuilt after each change. Treat them as
+// read-only.
+
+import { Replica } from './replica.js';
+import { MemoryBackend } from './backends/memory.js';
+import { keyBetween, compareOrder, isOrderKey } from './order.js';
+import { localDate, isDate } from './dates.js';
+import { isRecord } from './record.js';
+import { newId } from './ids.js';
+
+export const INBOX = 'inbox';
+export const SMART_VIEWS = ['myday', 'important', 'planned'];
+export const EXPORT_FORMAT = 'todo-alternative-export';
+
+const byNewest = (a, b) => b.createdAt - a.createdAt || compareOrder(a, b);
+const byCompletion = (a, b) => b.completedAt - a.completedAt || compareOrder(a, b);
+const byDue = (a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : byNewest(a, b));
+
+const text = (v) => (typeof v === 'string' ? v : '');
+const orderOf = (v) => (isOrderKey(v) ? v : 'V');
+const timeOf = (v) => (Number.isFinite(v) ? v : 0);
+
+export class TodoStore {
+  // Options are passed to Replica.open. With no backend, data lives in memory.
+  static async open({ backend = new MemoryBackend(), channel = null, now = Date.now } = {}) {
+    const replica = await Replica.open({ backend, channel, now });
+    return new TodoStore(replica, { now });
+  }
+
+  constructor(replica, { now = Date.now } = {}) {
+    this.replica = replica;
+    this.now = now;
+    this._idx = null;
+    replica.subscribe(() => { this._idx = null; });
+  }
+
+  // fn({ ids, origin }) after every change. See Replica.subscribe.
+  subscribe(fn) {
+    return this.replica.subscribe(fn);
+  }
+
+  onError(fn) {
+    return this.replica.onError(fn);
+  }
+
+  flushed() {
+    return this.replica.flushed();
+  }
+
+  close() {
+    return this.replica.close();
+  }
+
+  today() {
+    return localDate(this.now());
+  }
+
+  // ------------------------------------------------------------ lists
+
+  // The user's own lists, in order. The built-in Tasks list is not included.
+  lists() {
+    return this._index().lists;
+  }
+
+  hasList(id) {
+    return id === INBOX || this._index().listById.has(id);
+  }
+
+  getList(id) {
+    return this._index().listById.get(id) ?? null;
+  }
+
+  createList(name) {
+    const id = newId();
+    const lists = this.lists();
+    this.replica.commit([{
+      id,
+      type: 'list',
+      fields: {
+        name: text(name).trim() || 'Untitled list',
+        order: keyBetween(lists.at(-1)?.order ?? null, null),
+        createdAt: this.now(),
+        deleted: false,
+      },
+    }]);
+    return id;
+  }
+
+  renameList(id, name) {
+    const clean = text(name).trim();
+    if (!clean || !this.getList(id)) return;
+    this.replica.commit([{ id, type: 'list', fields: { name: clean } }]);
+  }
+
+  deleteList(id) {
+    if (!this.getList(id)) return;
+    this.replica.commit([{ id, type: 'list', fields: { deleted: true } }]);
+  }
+
+  // Move a list to just ahead of list `before`, or to the end if null.
+  moveList(id, { before = null } = {}) {
+    if (!this.getList(id)) return;
+    this._place('list', this.lists(), id, before);
+  }
+
+  // ------------------------------------------------------------ tasks
+
+  getTask(id) {
+    return this._index().taskById.get(id) ?? null;
+  }
+
+  // New tasks go to the top of their list.
+  addTask({ title, listId = INBOX, important = false, myDay = false, dueDate = null, note = '' } = {}) {
+    const clean = text(title).trim();
+    if (!clean) return null;
+    if (!this.hasList(listId)) throw new Error(`No such list: ${listId}`);
+    if (dueDate !== null && !isDate(dueDate)) throw new TypeError(`Bad due date: ${dueDate}`);
+    const id = newId();
+    this.replica.commit([{
+      id,
+      type: 'task',
+      fields: {
+        listId,
+        title: clean,
+        note: text(note),
+        important: !!important,
+        completedAt: null,
+        myDay: myDay ? this.today() : null,
+        dueDate,
+        order: this._topOf(listId),
+        createdAt: this.now(),
+        deleted: false,
+      },
+    }]);
+    return id;
+  }
+
+  // patch may contain: title, note, dueDate, listId.
+  updateTask(id, patch) {
+    const task = this.getTask(id);
+    if (!task) return;
+    const fields = {};
+    if ('title' in patch) {
+      const clean = text(patch.title).trim();
+      if (clean) fields.title = clean;
+    }
+    if ('note' in patch) fields.note = text(patch.note);
+    if ('dueDate' in patch) {
+      if (patch.dueDate !== null && !isDate(patch.dueDate)) throw new TypeError(`Bad due date: ${patch.dueDate}`);
+      fields.dueDate = patch.dueDate;
+    }
+    if ('listId' in patch && patch.listId !== task.listId) {
+      if (!this.hasList(patch.listId)) throw new Error(`No such list: ${patch.listId}`);
+      fields.listId = patch.listId;
+      fields.order = this._topOf(patch.listId);
+    }
+    this.replica.commit([{ id, type: 'task', fields }]);
+  }
+
+  setCompleted(id, completed) {
+    const task = this.getTask(id);
+    if (!task || task.completed === !!completed) return;
+    this.replica.commit([{ id, type: 'task', fields: { completedAt: completed ? this.now() : null } }]);
+  }
+
+  setImportant(id, important) {
+    if (!this.getTask(id)) return;
+    this.replica.commit([{ id, type: 'task', fields: { important: !!important } }]);
+  }
+
+  setMyDay(id, inMyDay) {
+    if (!this.getTask(id)) return;
+    this.replica.commit([{ id, type: 'task', fields: { myDay: inMyDay ? this.today() : null } }]);
+  }
+
+  deleteTask(id) {
+    if (!this.getTask(id)) return;
+    this.replica.commit([{ id, type: 'task', fields: { deleted: true } }]);
+  }
+
+  // Move a task, within its list, to just ahead of task `before` (or to the
+  // end of the open tasks if null).
+  moveTask(id, { before = null } = {}) {
+    const task = this.getTask(id);
+    if (!task) return;
+    this._place('task', this.tasksIn(task.listId).open, id, before);
+  }
+
+  // ------------------------------------------------------------ steps
+
+  addStep(taskId, title) {
+    const task = this.getTask(taskId);
+    const clean = text(title).trim();
+    if (!task || !clean) return null;
+    const id = newId();
+    this.replica.commit([{
+      id,
+      type: 'step',
+      fields: {
+        taskId,
+        title: clean,
+        completed: false,
+        order: keyBetween(task.steps.at(-1)?.order ?? null, null),
+        createdAt: this.now(),
+        deleted: false,
+      },
+    }]);
+    return id;
+  }
+
+  // patch may contain: title, completed.
+  updateStep(id, patch) {
+    if (!this._index().stepById.has(id)) return;
+    const fields = {};
+    if ('title' in patch) {
+      const clean = text(patch.title).trim();
+      if (clean) fields.title = clean;
+    }
+    if ('completed' in patch) fields.completed = !!patch.completed;
+    this.replica.commit([{ id, type: 'step', fields }]);
+  }
+
+  deleteStep(id) {
+    if (!this._index().stepById.has(id)) return;
+    this.replica.commit([{ id, type: 'step', fields: { deleted: true } }]);
+  }
+
+  moveStep(id, { before = null } = {}) {
+    const step = this._index().stepById.get(id);
+    const task = step && this.getTask(step.taskId);
+    if (!task) return;
+    this._place('step', task.steps, id, before);
+  }
+
+  // ------------------------------------------------------------ views
+
+  // Tasks shown in a view, as { open, completed }. `viewId` is 'myday',
+  // 'important', 'planned', INBOX or a list id.
+  //
+  // - My Day: tasks added to My Day today.
+  // - Important and Planned show open tasks only; Planned is sorted by due date.
+  // - A list shows open tasks in their manual order, then completed tasks,
+  //   most recently completed first.
+  tasksIn(viewId) {
+    const cached = this._index().views.get(viewId);
+    if (cached) return cached;
+    const all = [...this._index().taskById.values()];
+    let open;
+    let completed = [];
+    if (viewId === 'important') {
+      open = all.filter((t) => t.important && !t.completed).sort(byNewest);
+    } else if (viewId === 'planned') {
+      open = all.filter((t) => t.dueDate && !t.completed).sort(byDue);
+    } else {
+      const inView = viewId === 'myday' ? all.filter((t) => t.myDay) : all.filter((t) => t.listId === viewId);
+      open = inView.filter((t) => !t.completed).sort(viewId === 'myday' ? byNewest : compareOrder);
+      completed = inView.filter((t) => t.completed).sort(byCompletion);
+    }
+    const result = { open, completed };
+    this._index().views.set(viewId, result);
+    return result;
+  }
+
+  // Number of open tasks in each view, keyed by view id.
+  counts() {
+    const counts = { myday: 0, important: 0, planned: 0, [INBOX]: 0 };
+    for (const list of this.lists()) counts[list.id] = 0;
+    for (const t of this._index().taskById.values()) {
+      if (t.completed) continue;
+      counts[t.listId]++;
+      if (t.myDay) counts.myday++;
+      if (t.important) counts.important++;
+      if (t.dueDate) counts.planned++;
+    }
+    return counts;
+  }
+
+  // Tasks whose title, note or steps contain the query, as { open, completed }.
+  search(query) {
+    const q = text(query).trim().toLowerCase();
+    const result = { open: [], completed: [] };
+    if (!q) return result;
+    for (const t of this._index().taskById.values()) {
+      const hit = t.title.toLowerCase().includes(q)
+        || t.note.toLowerCase().includes(q)
+        || t.steps.some((s) => s.title.toLowerCase().includes(q));
+      if (hit) (t.completed ? result.completed : result.open).push(t);
+    }
+    result.open.sort(byNewest);
+    result.completed.sort(byCompletion);
+    return result;
+  }
+
+  // What a task added while looking at a view should start with.
+  defaultsFor(viewId) {
+    if (viewId === 'myday') return { listId: INBOX, myDay: true };
+    if (viewId === 'important') return { listId: INBOX, important: true };
+    if (viewId === 'planned') return { listId: INBOX, dueDate: this.today() };
+    return { listId: this.hasList(viewId) ? viewId : INBOX };
+  }
+
+  // ------------------------------------------------------------ backup
+
+  // Everything, including deleted records and stamps, as a JSON-safe object.
+  // Importing it into any replica merges it; nothing newer is overwritten.
+  exportData() {
+    return {
+      format: EXPORT_FORMAT,
+      version: 1,
+      exportedAt: new Date(this.now()).toISOString(),
+      records: [...this.replica.all()],
+    };
+  }
+
+  // Returns the number of records that changed.
+  importData(data) {
+    if (data?.format !== EXPORT_FORMAT || !Array.isArray(data.records)) throw new Error('Not a todo-alternative export file');
+    if (data.version !== 1) throw new Error(`Export file version ${data.version} is not supported`);
+    if (!data.records.every(isRecord)) throw new Error('Export file contains invalid records');
+    return this.replica.merge(data.records).size;
+  }
+
+  // ------------------------------------------------------------ internals
+
+  _topOf(listId) {
+    return keyBetween(null, this.tasksIn(listId).open[0]?.order ?? null);
+  }
+
+  // Give `id` an order key that puts it just ahead of `beforeId` among
+  // `siblings` (which are sorted, and include the item itself).
+  _place(type, siblings, id, beforeId) {
+    if (id === beforeId) return;
+    const others = siblings.filter((s) => s.id !== id);
+    let at = beforeId === null ? others.length : others.findIndex((s) => s.id === beforeId);
+    if (at < 0) at = others.length;
+    const prev = others[at - 1]?.order ?? null;
+    const next = others[at]?.order ?? null;
+    if (prev !== null && next !== null && prev >= next) {
+      // Two neighbours share a key: two devices each generated it without
+      // seeing the other's. There is no room between them, so renumber.
+      others.splice(at, 0, { id });
+      let key = null;
+      this.replica.commit(others.map((s) => ({ id: s.id, type, fields: { order: (key = keyBetween(key, null)) } })));
+      return;
+    }
+    this.replica.commit([{ id, type, fields: { order: keyBetween(prev, next) } }]);
+  }
+
+  _index() {
+    const today = this.today();
+    if (this._idx?.today === today) return this._idx;
+
+    const listById = new Map();
+    const taskById = new Map();
+    const stepById = new Map();
+    for (const r of this.replica.all()) {
+      const f = r.f;
+      if (f.deleted) continue;
+      if (r.type === 'list') {
+        listById.set(r.id, { id: r.id, name: text(f.name), order: orderOf(f.order), createdAt: timeOf(f.createdAt) });
+      } else if (r.type === 'task') {
+        const completedAt = Number.isFinite(f.completedAt) ? f.completedAt : null;
+        taskById.set(r.id, {
+          id: r.id,
+          listId: text(f.listId) || INBOX,
+          title: text(f.title),
+          note: text(f.note),
+          important: !!f.important,
+          completed: completedAt !== null,
+          completedAt,
+          myDay: f.myDay === today,
+          dueDate: isDate(f.dueDate) ? f.dueDate : null,
+          order: orderOf(f.order),
+          createdAt: timeOf(f.createdAt),
+          steps: [],
+        });
+      } else if (r.type === 'step') {
+        stepById.set(r.id, {
+          id: r.id,
+          taskId: text(f.taskId),
+          title: text(f.title),
+          completed: !!f.completed,
+          order: orderOf(f.order),
+          createdAt: timeOf(f.createdAt),
+        });
+      }
+    }
+    for (const [id, task] of taskById) {
+      if (task.listId !== INBOX && !listById.has(task.listId)) taskById.delete(id);
+    }
+    for (const [id, step] of stepById) {
+      const task = taskById.get(step.taskId);
+      if (task) task.steps.push(step);
+      else stepById.delete(id);
+    }
+    for (const task of taskById.values()) task.steps.sort(compareOrder);
+
+    this._idx = {
+      today,
+      lists: [...listById.values()].sort(compareOrder),
+      listById,
+      taskById,
+      stepById,
+      views: new Map(),
+    };
+    return this._idx;
+  }
+}

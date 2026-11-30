@@ -1,0 +1,16 @@
+{
+  "name": "@todo-alternative/sync-s3",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Encrypted sync between a user's devices through S3-compatible object storage, for todo-alternative. No dependencies.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": ["src"],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "vendor": "node tools/vendor.mjs",
+    "fake-s3": "node tools/fake-s3.mjs"
+  }
+}
