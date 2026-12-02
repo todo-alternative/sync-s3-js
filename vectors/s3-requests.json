@@ -1,5 +1,5 @@
 {
-  "about": "S3 requests (formats.md section 9). Each case makes one call on a client with configuration `client`, with the clock at `now`. The server answers the requests in turn with `responses` (status and body; a 200 with an empty body once they run out). `requests` is every HTTP request the client sent: method, URL, and the headers it set (the HTTP library adds host), with the body in hex. `result` is what the call returned (a listing as keys and prefixes, bytes in hex) or the error. The AWS documentation examples for signing alone are in test/s3.test.mjs, with the credentials in `awsExampleCredentials`.",
+  "about": "S3 requests (formats.md section 9). Each case makes one `call` on a client with configuration `client`, with the clock at `now`: `op` is the method (put, get, delete or list); put, get and delete take `key` (put also takes `body`, in hex); list takes `prefix` and, when given, `startAfter` and `delimiter`. The server answers the requests in turn with `responses` (status and body; a 200 with an empty body once they run out). `requests` is every HTTP request the client sent: method, URL, and the headers it set (the HTTP library adds host), with the body in hex. `result` is what the call returned (a listing as keys and prefixes, bytes in hex) or the error. The AWS documentation examples for signing alone are in test/s3.test.mjs, with the credentials in `awsExampleCredentials`.",
   "awsExampleCredentials": {
     "accessKeyId": "AKIAIOSFODNN7EXAMPLE",
     "secretAccessKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
@@ -15,6 +15,11 @@
         "bucket": "my-tasks",
         "accessKeyId": "DO00EXAMPLE",
         "secretAccessKey": "example/secret+key"
+      },
+      "call": {
+        "op": "put",
+        "key": "me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+        "body": "544441207365616c6564206279746573"
       },
       "responses": [],
       "requests": [
@@ -39,6 +44,10 @@
         "bucket": "my-tasks",
         "accessKeyId": "DO00EXAMPLE",
         "secretAccessKey": "example/secret+key"
+      },
+      "call": {
+        "op": "get",
+        "key": "me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001"
       },
       "responses": [
         {
@@ -70,6 +79,10 @@
         "accessKeyId": "DO00EXAMPLE",
         "secretAccessKey": "example/secret+key"
       },
+      "call": {
+        "op": "get",
+        "key": "me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001"
+      },
       "responses": [
         {
           "status": 404,
@@ -97,6 +110,10 @@
         "bucket": "my-tasks",
         "accessKeyId": "DO00EXAMPLE",
         "secretAccessKey": "example/secret+key"
+      },
+      "call": {
+        "op": "delete",
+        "key": "me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001"
       },
       "responses": [
         {
@@ -126,6 +143,10 @@
         "accessKeyId": "DO00EXAMPLE",
         "secretAccessKey": "example/secret+key"
       },
+      "call": {
+        "op": "delete",
+        "key": "me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001"
+      },
       "responses": [
         {
           "status": 404,
@@ -153,6 +174,11 @@
         "bucket": "my-tasks",
         "accessKeyId": "DO00EXAMPLE",
         "secretAccessKey": "example/secret+key"
+      },
+      "call": {
+        "op": "list",
+        "prefix": "me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/",
+        "delimiter": "/"
       },
       "responses": [
         {
@@ -186,6 +212,11 @@
         "bucket": "my-tasks",
         "accessKeyId": "DO00EXAMPLE",
         "secretAccessKey": "example/secret+key"
+      },
+      "call": {
+        "op": "list",
+        "prefix": "v/d/",
+        "startAfter": "v/d/0000000007"
       },
       "responses": [
         {
@@ -234,6 +265,10 @@
         "accessKeyId": "DO00EXAMPLE",
         "secretAccessKey": "example/secret+key"
       },
+      "call": {
+        "op": "get",
+        "key": "me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001"
+      },
       "responses": [
         {
           "status": 403,
@@ -267,6 +302,10 @@
         "secretAccessKey": "example/secret+key",
         "addressing": "virtual"
       },
+      "call": {
+        "op": "get",
+        "key": "a b/ü+%.txt"
+      },
       "responses": [
         {
           "status": 200,
@@ -296,6 +335,10 @@
         "bucket": "my-tasks",
         "accessKeyId": "DO00EXAMPLE",
         "secretAccessKey": "example/secret+key"
+      },
+      "call": {
+        "op": "list",
+        "prefix": "a b/ü+%~"
       },
       "responses": [
         {

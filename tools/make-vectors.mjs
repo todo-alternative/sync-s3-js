@@ -236,7 +236,22 @@ async function s3Vectors() {
   const now = Date.UTC(2026, 11, 1, 12, 34, 56);
   const config = { endpoint: 'https://nyc3.digitaloceanspaces.com', region: 'nyc3', bucket: 'my-tasks', accessKeyId: 'DO00EXAMPLE', secretAccessKey: 'example/secret+key' };
   const requests = [];
-  const run = async (about, clientConfig, op, responses = []) => {
+  // `call` says which client method to call and with what, so that ports can
+  // make the same call: { op: 'put', key, body (hex) } | { op: 'get' | 'delete', key }
+  // | { op: 'list', prefix, startAfter?, delimiter? }.
+  const perform = (c, call) => {
+    switch (call.op) {
+      case 'put': return c.put(call.key, fromHex(call.body));
+      case 'get': return c.get(call.key);
+      case 'delete': return c.delete(call.key);
+      case 'list': {
+        const { op, ...options } = call;
+        return c.list(options);
+      }
+      default: throw new Error(`Unknown op ${call.op}`);
+    }
+  };
+  const run = async (about, clientConfig, call, responses = []) => {
     const sent = [];
     const canned = responses.map((r) => ({ status: r.status, body: r.body ?? '' }));
     const fetch = async (url, init) => {
@@ -247,31 +262,31 @@ async function s3Vectors() {
     const client = new S3Client({ ...clientConfig, fetch, now: () => now });
     let result;
     try {
-      result = await op(client);
+      result = await perform(client, call);
     } catch (err) {
       result = { error: err.name, status: err.status, code: err.code };
     }
     if (result instanceof Uint8Array) result = { bytes: hex(result) };
-    requests.push({ about, client: clientConfig, responses: canned, requests: sent, result: result ?? null });
+    requests.push({ about, client: clientConfig, call, responses: canned, requests: sent, result: result ?? null });
   };
   const list = (keys, prefixes = [], token = null) => ({
     status: 200,
     body: `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>my-tasks</Name>${keys.map((k) => `<Contents><Key>${k}</Key><Size>1</Size></Contents>`).join('')}${prefixes.map((p) => `<CommonPrefixes><Prefix>${p}</Prefix></CommonPrefixes>`).join('')}<IsTruncated>${token ? 'true' : 'false'}</IsTruncated>${token ? `<NextContinuationToken>${token}</NextContinuationToken>` : ''}</ListBucketResult>`,
   });
   const key = 'me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001';
-  await run('put', config, (c) => c.put(key, utf8('TDA sealed bytes')));
-  await run('get', config, (c) => c.get(key), [{ status: 200, body: 'TDA' }]);
-  await run('get, not there', config, (c) => c.get(key), [{ status: 404, body: '<Error><Code>NoSuchKey</Code></Error>' }]);
-  await run('delete', config, (c) => c.delete(key), [{ status: 204, body: null }]);
-  await run('delete, not there (success)', config, (c) => c.delete(key), [{ status: 404, body: '' }]);
-  await run('list the device folders', config, (c) => c.list({ prefix: 'me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/', delimiter: '/' }),
+  await run('put', config, { op: 'put', key, body: hex(utf8('TDA sealed bytes')) });
+  await run('get', config, { op: 'get', key }, [{ status: 200, body: 'TDA' }]);
+  await run('get, not there', config, { op: 'get', key }, [{ status: 404, body: '<Error><Code>NoSuchKey</Code></Error>' }]);
+  await run('delete', config, { op: 'delete', key }, [{ status: 204, body: null }]);
+  await run('delete, not there (success)', config, { op: 'delete', key }, [{ status: 404, body: '' }]);
+  await run('list the device folders', config, { op: 'list', prefix: 'me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/', delimiter: '/' },
     [list([], ['me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/'])]);
   await run('list one device after its cursor, across two pages', config,
-    (c) => c.list({ prefix: 'v/d/', startAfter: 'v/d/0000000007' }),
+    { op: 'list', prefix: 'v/d/', startAfter: 'v/d/0000000007' },
     [list(['v/d/0000000008'], [], 'token+/=&<x>'.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')), list(['v/d/0000000009'])]);
-  await run('an error from the storage', config, (c) => c.get(key), [{ status: 403, body: '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>' }]);
-  await run('virtual-hosted addressing', { ...config, addressing: 'virtual' }, (c) => c.get('a b/ü+%.txt'), [{ status: 200, body: '' }]);
-  await run('path addressing on a local server with a port', { ...config, endpoint: 'http://localhost:9000', region: 'us-east-1' }, (c) => c.list({ prefix: 'a b/ü+%~' }), [list([])]);
+  await run('an error from the storage', config, { op: 'get', key }, [{ status: 403, body: '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>' }]);
+  await run('virtual-hosted addressing', { ...config, addressing: 'virtual' }, { op: 'get', key: 'a b/ü+%.txt' }, [{ status: 200, body: '' }]);
+  await run('path addressing on a local server with a port', { ...config, endpoint: 'http://localhost:9000', region: 'us-east-1' }, { op: 'list', prefix: 'a b/ü+%~' }, [list([])]);
 
   const aws = {
     accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
@@ -280,7 +295,7 @@ async function s3Vectors() {
     amzDate: '20130524T000000Z',
   };
   return {
-    about: 'S3 requests (formats.md section 9). Each case makes one call on a client with configuration `client`, with the clock at `now`. The server answers the requests in turn with `responses` (status and body; a 200 with an empty body once they run out). `requests` is every HTTP request the client sent: method, URL, and the headers it set (the HTTP library adds host), with the body in hex. `result` is what the call returned (a listing as keys and prefixes, bytes in hex) or the error. The AWS documentation examples for signing alone are in test/s3.test.mjs, with the credentials in `awsExampleCredentials`.',
+    about: 'S3 requests (formats.md section 9). Each case makes one `call` on a client with configuration `client`, with the clock at `now`: `op` is the method (put, get, delete or list); put, get and delete take `key` (put also takes `body`, in hex); list takes `prefix` and, when given, `startAfter` and `delimiter`. The server answers the requests in turn with `responses` (status and body; a 200 with an empty body once they run out). `requests` is every HTTP request the client sent: method, URL, and the headers it set (the HTTP library adds host), with the body in hex. `result` is what the call returned (a listing as keys and prefixes, bytes in hex) or the error. The AWS documentation examples for signing alone are in test/s3.test.mjs, with the credentials in `awsExampleCredentials`.',
     awsExampleCredentials: aws,
     cases: requests,
     now,
