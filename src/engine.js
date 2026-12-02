@@ -94,12 +94,13 @@ export class SyncEngine {
     return result;
   }
 
-  // State is kept per target: { seq, cursors, since, retry }
+  // State is kept per target: { seq, cursors, since, retry, ignored }
   //   seq      the last sequence number we have used
-  //   cursors  for each other device, the last of its objects we have dealt with
+  //   cursors  for each other device, the last of its objects we have merged
   //   since    objects seen or written since the last compaction
-  //   retry    objects behind the cursors that could not be read, to try again:
+  //   retry    objects that could not be read, to try again:
   //            key -> { since: when first tried, tries }
+  //   ignored  objects beyond the cursors that have been given up on: key -> true
   async _loadState() {
     const all = (await this.replica.getMeta(STATE_KEY)) ?? { current: null, targets: {} };
     this._all = all;
@@ -107,10 +108,11 @@ export class SyncEngine {
       // Somewhere new (or first use): it has none of what this device holds.
       await this.replica.publishAll();
       all.current = this.target;
-      all.targets[this.target] ??= { seq: 0, cursors: {}, since: 0, retry: {} };
+      all.targets[this.target] ??= { seq: 0, cursors: {}, since: 0, retry: {}, ignored: {} };
       await this._saveState();
     }
     all.targets[this.target].retry ??= {};
+    all.targets[this.target].ignored ??= {};
     return all.targets[this.target];
   }
 
@@ -132,6 +134,8 @@ export class SyncEngine {
       for (const key of keys) {
         const name = key.slice(devicePrefix.length);
         if (!SEQ_RE.test(name) || Number(name) <= from) continue;
+        // Already being retried, or given up on.
+        if (state.retry[key] || state.ignored[key]) continue;
         const outcome = await this._fetch(key, result);
         if (outcome === 'wait' || outcome === 'gone') {
           sawEverything = false;
@@ -139,14 +143,26 @@ export class SyncEngine {
         }
         // Unreadable: move on to what follows, which does not depend on it
         // (records merge in any order), and come back to it in later rounds.
-        if (outcome === 'unreadable') state.retry[key] = { since: this.now(), tries: 1 };
-        // Only now, with the records safely stored (or the object noted for
-        // another try), move past it.
+        // The cursor does not move to it. If it did, junk with a high
+        // number, which anyone with the storage credentials can put in a
+        // device's folder, would hide everything that device writes
+        // afterwards.
+        if (outcome === 'unreadable') {
+          state.retry[key] = { since: this.now(), tries: 1 };
+          state.since++;
+          continue;
+        }
+        // Only now, with the records safely stored, move past it.
         state.cursors[device] = Number(name);
         state.since = outcome === 'compaction' ? 0 : state.since + 1;
       }
+      // Forget what was given up on once it is gone, or behind the cursor.
+      for (const key of Object.keys(state.ignored)) {
+        if (key.startsWith(devicePrefix) && !(keys.includes(key) && Number(key.slice(devicePrefix.length)) > (state.cursors[device] ?? 0))) delete state.ignored[key];
+      }
       await this._saveState();
     }
+    for (const key of Object.keys(state.ignored)) if (!prefixes.some((p) => key.startsWith(p))) delete state.ignored[key];
     return sawEverything;
   }
 
@@ -164,6 +180,8 @@ export class SyncEngine {
         entry.tries++;
         if (outcome === 'wait' || entry.tries < this.retryAtLeast || this.now() - entry.since < this.retryFor) continue;
         result.warnings.push(`Gave up on an object in the storage that could not be read (${key}).`);
+        // It may be beyond its device's cursor, and so be listed again.
+        state.ignored[key] = true;
       }
       // Merged at last; or gone, which means a compaction elsewhere deleted
       // it, and that device only deletes what it had merged into its own

@@ -114,19 +114,49 @@ test('new storage credentials are passed on to the other devices', async () => {
   used.length = 0;
   phone.store.addTask({ title: 'after the change' });
   await phone.sync();
-  assert.deepEqual([...new Set(used)], ['new-key']);
+  assert.deepEqual([...new Set(used)].sort(), ['new-key', 'old-key'], 'the new key, and one try of the old to see whether it is still there');
+  assert.equal(used.filter((k) => k === 'old-key').length, 1);
+  assert.equal((await phone.device.status()).oldCredentialsWork, true);
   used.length = 0;
   await laptop.sync();
   assert.equal(used.at(-1), 'new-key', 'the laptop took them up in one round');
   assert.ok(titles(laptop).includes('after the change'));
   assert.deepEqual((await state(laptop)).credentials, NEW);
+  assert.deepEqual((await state(laptop)).superseded, [OLD]);
 
   // The old key is deleted at the provider. Those two carry on; a setup
   // code and a recovery kit made now carry the new key.
+  // Until then the tablet can still do damage: it deletes what the phone
+  // has written and the laptop has not yet read.
+  phone.store.addTask({ title: 'deleted by the tablet before the laptop saw it' });
+  await phone.sync();
+  const newest = [...objects.objects.keys()].filter((k) => k.includes(`/${phone.id}/`)).sort().at(-1);
+  objects.objects.delete(newest);
+  await settle([phone, laptop]);
+  assert.ok(!titles(laptop).includes('deleted by the tablet before the laptop saw it'), 'and nothing can tell');
+
+  // It also overwrites the epoch record with junk, which looks no different
+  // in a listing, so that nobody new could join.
+  const recordKey = [...objects.objects.keys()].find((k) => k.includes('/epochs/'));
+  const record = objects.objects.get(recordKey);
+  objects.objects.set(recordKey, utf8('TDE junk'));
+  await settle([phone, laptop]);
+  assert.deepEqual(objects.objects.get(recordKey), utf8('TDE junk'));
+
   accepted.delete(JSON.stringify(OLD));
   laptop.store.addTask({ title: 'with the old key gone' });
+  // Each device finds the old key refused, and uploads everything again.
   await settle([phone, laptop]);
   assert.equal(contents(phone), contents(laptop));
+  assert.ok(titles(laptop).includes('deleted by the tablet before the laptop saw it'), 'the damage is made good');
+  assert.deepEqual(objects.objects.get(recordKey), record, 'and the epoch record written again');
+  for (const d of [phone, laptop]) {
+    assert.deepEqual((await state(d)).superseded, []);
+    assert.equal((await d.device.status()).oldCredentialsWork, false);
+  }
+  used.length = 0;
+  await phone.sync();
+  assert.deepEqual([...new Set(used)], ['new-key'], 'and stops trying the old one');
   const { storage, setup } = decodeSetup(await laptop.device.setupCode());
   assert.equal(storage.accessKeyId, 'new-key');
   assert.equal(decodeRecoveryKit(await phone.device.recoveryKit(recovery)).storage.secretAccessKey, 'new-secret');
@@ -141,9 +171,11 @@ test('new storage credentials are passed on to the other devices', async () => {
   const old = await deriveKeys((await state(tablet)).epoch.secret);
   const { open } = await import('../src/crypto.js');
   const passedOn = [...objects.objects.keys()].filter((k) => k.includes('/storage/'));
-  assert.equal(passedOn.length, 1);
-  await assert.rejects(open(old.key, passedOn[0].slice('user/'.length), objects.objects.get(passedOn[0])));
-  assert.ok(!Buffer.from(objects.objects.get(passedOn[0])).toString('latin1').includes('new-secret'));
+  assert.ok(passedOn.length >= 2, 'the new key, and word that the old one is gone');
+  for (const key of passedOn) {
+    await assert.rejects(open(old.key, key.slice('user/'.length), objects.objects.get(key)));
+    assert.ok(!Buffer.from(objects.objects.get(key)).toString('latin1').includes('new-secret'));
+  }
 
   // They survive the next replacement of the secret, and the old object goes.
   await phone.device.replaceSecret({ recovery, keep: [laptop.id, another.id] });
@@ -206,4 +238,45 @@ test('a device that is not set up says so, whatever is asked of it', async () =>
   for (const call of [() => d.sync(), () => d.device.setupCode(), () => d.device.devices(), () => d.device.changeCredentials(NEW)]) {
     await assert.rejects(call(), (err) => err instanceof MembershipError && err.reason === 'not-set-up');
   }
+});
+
+test('a device locked out of the storage gets back in with a setup code, keeping its place', async () => {
+  const { accepted, devices: [phone, laptop, tablet], kit, ...p } = await household(['Phone', 'Laptop', 'Tablet']);
+  const { recovery } = decodeRecoveryKit(kit);
+  // Everyone is listed in a record signed by the recovery key.
+  await phone.device.replaceSecret({ recovery, keep: [laptop.id, tablet.id] });
+  await settle([phone, laptop, tablet]);
+  // The key is changed, and the old one deleted before the tablet synced.
+  accepted.add(JSON.stringify(NEW));
+  await phone.device.changeCredentials(NEW);
+  await laptop.sync();
+  accepted.delete(JSON.stringify(OLD));
+  tablet.store.addTask({ title: 'written while locked out' });
+  await assert.rejects(tablet.sync(), (err) => err instanceof S3Error && err.status === 403);
+
+  const before = await state(tablet);
+  const { storage, setup } = decodeSetup(await phone.device.setupCode());
+  const again = { ...tablet, device: createDeviceSync({ replica: tablet.store.replica, storage, connect: p.connect, now: () => p.clock.t }) };
+  again.sync = () => again.device.sync();
+  await again.device.join(setup, { name: 'Tablet' });
+  const after = await state(tablet);
+  assert.equal(after.keys.agree, before.keys.agree, 'the same keys');
+  assert.equal(after.entry, null, 'and no new entry: it is still in the signed record');
+  await settle([phone, laptop, again]);
+  assert.equal(contents(again), contents(phone));
+  assert.ok(titles(phone).includes('written while locked out'));
+  assert.deepEqual((await phone.device.devices()).map((d) => [d.name, d.listed]), [['Phone', true], ['Laptop', true], ['Tablet', true]]);
+});
+
+test('passed-on credentials deleted from the storage are put back', async () => {
+  const { objects, accepted, devices: [phone, laptop, tablet] } = await household(['Phone', 'Laptop', 'Tablet']);
+  accepted.add(JSON.stringify(NEW));
+  await phone.device.changeCredentials(NEW);
+  await laptop.sync();
+  const key = [...objects.objects.keys()].find((k) => k.includes('/storage/'));
+  objects.objects.delete(key);
+  await laptop.sync();
+  assert.ok(objects.objects.has(key));
+  await tablet.sync();
+  assert.deepEqual((await state(tablet)).credentials, NEW);
 });

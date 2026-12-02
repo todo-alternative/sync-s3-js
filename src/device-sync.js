@@ -31,6 +31,15 @@
 // holding { accessKeyId, secretAccessKey }. A device takes up the highest
 // numbered one it has not yet seen, after trying that they work.
 //
+// Until the user deletes the old access key, a removed device can still
+// delete and overwrite what the others write, and they would miss each
+// other's changes without knowing. So each device that changed credentials
+// keeps trying the old ones, once a round. When the storage refuses them,
+// the removed device is finally shut out: the device uploads everything it
+// holds again, writes the epoch record and its own entry again, and leaves
+// another object in the same place that also says { republish: true }, at
+// which every other device does the same.
+//
 // Everything here must run under the same lock as sync(), where several
 // processes share the replica's storage (browser tabs).
 //
@@ -40,8 +49,11 @@
 //     epoch: { tail, secret, bytes },              the current epoch and its record
 //     entry,                                       our device entry, if we joined in this epoch
 //     removed,                                     the epoch that left us out, if one has
-//     credentials, credentialsSeen }               storage credentials taken up since set-up, and
-//                                                  the number of the last such object looked at
+//     credentials, credentialsFor,                 storage credentials taken up since set-up, and
+//                                                  the ones we were set up with, which they replace
+//     credentialsSeen,                             the number of the last such object looked at
+//     superseded,                                  credentials used before, not yet seen to be refused
+//     passedOn }                                   the last such object we wrote or took up, to put back
 
 import { toBase64Url, fromBase64Url, utf8, fromUtf8 } from './bytes.js';
 import { generateSecret, isSecret, deriveKeys, seal, open } from './crypto.js';
@@ -108,8 +120,13 @@ export class DeviceSync {
     this._engines.clear();
   }
 
+  // Credentials taken up since set-up stand in for the ones this device was
+  // set up with, and only for those. If we have been given others since (a
+  // device locked out of the storage is given new storage details), those
+  // are the ones to use.
   async _load() {
     const state = await this.replica.getMeta(STATE_KEY);
+    if (state?.credentials && state.credentialsFor !== JSON.stringify(this.credentials)) Object.assign(state, { credentials: null, superseded: [] });
     this._use(state?.credentials ?? this.credentials);
     return state;
   }
@@ -128,11 +145,19 @@ export class DeviceSync {
     return this._queued(() => this._sync());
   }
 
-  // -> { setUp, removed, epoch, deviceId, name }
+  // -> { setUp, removed, epoch, deviceId, name, oldCredentialsWork }
+  // oldCredentialsWork: the storage credentials were changed, and the old
+  // ones had not been refused when last tried: the user has yet to delete
+  // the old access key.
   async status() {
     const state = await this._load();
     return {
-      setUp: !!state, removed: !!state?.removed, epoch: state ? Number(state.epoch.tail.slice(0, 10)) : null, deviceId: this.replica.deviceId, name: state?.name ?? null,
+      setUp: !!state,
+      removed: !!state?.removed,
+      epoch: state ? Number(state.epoch.tail.slice(0, 10)) : null,
+      deviceId: this.replica.deviceId,
+      name: state?.name ?? null,
+      oldCredentialsWork: !!state?.superseded?.length,
     };
   }
 
@@ -185,6 +210,28 @@ export class DeviceSync {
       const record = bytes && (await readEpochRecord({ rootId, tail, recoveryPublicKey: setup.recoveryPublicKey, bytes }));
       if (!record) throw stale();
       if (!record.understood) throw updateError();
+      // A device that belongs already, given a setup code because it was
+      // locked out of the storage, keeps its keys and its place. Only the
+      // storage details are new.
+      const state = await this.replica.getMeta(STATE_KEY);
+      if (state?.rootId === rootId && state.keys) {
+        const mine = record.devices[this.replica.deviceId];
+        let secret = null;
+        if (mine && mine.agree === state.keys.agree && mine.sign === state.keys.sign) {
+          try {
+            secret = await unwrapSecret(state.keys, `${epochName(rootId, tail)}/${this.replica.deviceId}`, mine.secret);
+          } catch (err) {
+            if (!(err instanceof KeyError)) throw err;
+          }
+        }
+        const joinedThisEpoch = !state.removed && state.epoch.tail === tail && state.entry;
+        if (secret !== null || joinedThisEpoch) {
+          if (secret !== null) Object.assign(state, { epoch: { tail, secret, bytes: toBase64Url(bytes) }, entry: null, removed: null });
+          Object.assign(state, { credentials: null, credentialsSeen: 0, superseded: [], passedOn: null });
+          await this.replica.setMeta(STATE_KEY, state);
+          return;
+        }
+      }
       const keys = await generateDeviceKey();
       const me = { id: this.replica.deviceId, name, addedAt: this.now(), agree: keys.agree, sign: keys.sign };
       let entry;
@@ -213,7 +260,7 @@ export class DeviceSync {
 
   async _storage() {
     if (!this.storage) throw new TypeError('No storage configuration was given');
-    const state = await this.replica.getMeta(STATE_KEY);
+    const state = await this._load();
     return { ...this.storage, ...(state?.credentials ?? this.credentials ?? {}) };
   }
 
@@ -228,15 +275,7 @@ export class DeviceSync {
       const credentials = { accessKeyId: String(accessKeyId ?? '').trim(), secretAccessKey: String(secretAccessKey ?? '').trim() };
       if (!credentials.accessKeyId || !credentials.secretAccessKey) throw new TypeError('Enter the access key and secret key for the storage');
       const { names } = await this._list(state.rootId, this.connect(credentials));
-      const n = Math.max(state.credentialsSeen ?? 0, ...this._credentialNumbers(names, state.epoch.tail)) + 1;
-      const name = credentialsName(state.rootId, state.epoch.tail, n);
-      const { key } = await deriveKeys(state.epoch.secret);
-      // With the old credentials, which are known to work for writing.
-      await this.objects.put(this.prefix + name, await seal(key, name, utf8(JSON.stringify(credentials))));
-      state.credentials = credentials;
-      state.credentialsSeen = n;
-      await this.replica.setMeta(STATE_KEY, state);
-      this._use(credentials);
+      await this._passOn(state, names, credentials, false);
     });
   }
 
@@ -245,21 +284,48 @@ export class DeviceSync {
     return [...names].filter((n) => n.startsWith(base) && SEQ_RE.test(n.slice(base.length))).map((n) => Number(n.slice(base.length)));
   }
 
+  // Write credentials for the other devices, and use them here.
+  async _passOn(state, names, credentials, republish) {
+    const n = Math.max(state.credentialsSeen ?? 0, ...this._credentialNumbers(names, state.epoch.tail)) + 1;
+    const name = credentialsName(state.rootId, state.epoch.tail, n);
+    const { key } = await deriveKeys(state.epoch.secret);
+    const bytes = await seal(key, name, utf8(JSON.stringify({ ...credentials, ...(republish ? { republish: true } : {}) })));
+    // With the credentials in use, which are known to work for writing.
+    await this.objects.put(this.prefix + name, bytes);
+    const before = state.credentials ?? this.credentials;
+    if (before && JSON.stringify(before) !== JSON.stringify(credentials)) state.superseded = [...(state.superseded ?? []), before];
+    Object.assign(state, { credentials, credentialsFor: JSON.stringify(this.credentials), credentialsSeen: n, passedOn: { n, bytes: toBase64Url(bytes) } });
+    await this.replica.setMeta(STATE_KEY, state);
+    this._use(credentials);
+  }
+
   // Take up the newest credentials another device has passed on, if any.
   async _adoptCredentials(state, names) {
-    const n = Math.max(0, ...this._credentialNumbers(names, state.epoch.tail));
-    if (n <= (state.credentialsSeen ?? 0)) return;
-    const name = credentialsName(state.rootId, state.epoch.tail, n);
+    const tail = state.epoch.tail;
+    const n = Math.max(0, ...this._credentialNumbers(names, tail));
+    if (n <= (state.credentialsSeen ?? 0)) {
+      // Put back the one we know of, if a removed device has deleted it
+      // before every device took it up.
+      const last = state.passedOn;
+      if (last && last.n === state.credentialsSeen && !names.has(`storage/${tail}/${String(last.n).padStart(10, '0')}`)) {
+        await this.objects.put(this.prefix + credentialsName(state.rootId, tail, last.n), fromBase64Url(last.bytes));
+      }
+      return;
+    }
+    const name = credentialsName(state.rootId, tail, n);
     let credentials = null;
+    let republish = false;
     const bytes = await this.objects.get(this.prefix + name);
     try {
       const { key } = await deriveKeys(state.epoch.secret);
       const c = JSON.parse(fromUtf8(await open(key, name, bytes ?? new Uint8Array())));
       if (typeof c.accessKeyId === 'string' && c.accessKeyId && typeof c.secretAccessKey === 'string' && c.secretAccessKey) {
         credentials = { accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey };
+        republish = c.republish === true;
       }
     } catch { /* not from a device that belongs: ignore it */ }
-    if (credentials && JSON.stringify(credentials) !== this._connectedAs) {
+    const changed = credentials && JSON.stringify(credentials) !== this._connectedAs;
+    if (changed) {
       // Only if they work: a failure to reach the storage at all ends the
       // round, to try again; a refusal means they are no good.
       try {
@@ -269,10 +335,57 @@ export class DeviceSync {
         credentials = null;
       }
     }
-    if (credentials) state.credentials = credentials;
+    if (credentials) {
+      const before = state.credentials ?? this.credentials;
+      if (changed && before) state.superseded = [...(state.superseded ?? []), before];
+      state.credentials = credentials;
+      state.credentialsFor = JSON.stringify(this.credentials);
+      state.passedOn = { n, bytes: toBase64Url(bytes) };
+      if (republish) {
+        // Another device has seen the old credentials refused.
+        state.superseded = [];
+        await this._reassert(state);
+      }
+    }
     state.credentialsSeen = n;
     await this.replica.setMeta(STATE_KEY, state);
     this._use(state.credentials ?? this.credentials);
+  }
+
+  // Try the credentials we used before. Once the storage refuses them all,
+  // whoever else held them is shut out: upload everything again, in case
+  // they deleted or overwrote what other devices had not yet read, and tell
+  // the other devices to.
+  async _checkSuperseded(state, names) {
+    if (!state.superseded?.length) return;
+    const working = [];
+    for (const old of state.superseded) {
+      try {
+        await this._list(state.rootId, this.connect(old));
+        working.push(old);
+      } catch (err) {
+        if (err?.status !== 401 && err?.status !== 403) throw err;
+      }
+    }
+    if (working.length === state.superseded.length) return;
+    state.superseded = working;
+    if (working.length) {
+      await this.replica.setMeta(STATE_KEY, state);
+      return;
+    }
+    await this._reassert(state);
+    await this._passOn(state, names, state.credentials ?? this.credentials, true);
+  }
+
+  // Whoever held the old credentials is shut out at last. Make good what
+  // they may have deleted or overwritten: queue everything this device holds
+  // for upload again, and write the epoch record and our own entry again
+  // whether or not they seem to be there. (A deleted one is put back in any
+  // round; an overwritten one looks the same in a listing.)
+  async _reassert(state) {
+    await this.replica.publishAll();
+    await this.objects.put(this.prefix + epochName(state.rootId, state.epoch.tail), fromBase64Url(state.epoch.bytes));
+    if (state.entry) await this.objects.put(this.prefix + entryName(state.rootId, state.epoch.tail, this.replica.deviceId), fromBase64Url(state.entry));
   }
 
   // The devices that belong, as far as this one can tell:
@@ -322,6 +435,15 @@ export class DeviceSync {
         found = await this._fetchRecord(rootId, recovery.publicKey, tail);
         if (found) break;
       }
+      // A device that belongs has its own copy of the record it last took
+      // up. If the storage has nothing genuine as new as that, because the
+      // record there has been deleted or overwritten, work from the copy:
+      // otherwise a device could prevent its own removal.
+      if (state?.rootId === rootId && state.epoch?.bytes && !(found && found.record.tail >= state.epoch.tail)) {
+        const bytes = fromBase64Url(state.epoch.bytes);
+        const record = await readEpochRecord({ rootId, tail: state.epoch.tail, recoveryPublicKey: recovery.publicKey, bytes });
+        if (record) found = { record, bytes };
+      }
       if (!found) throw new MembershipError('recovery', 'Nothing in this storage goes with that recovery key.');
       if (!found.record.understood) throw updateError();
       const old = found.record;
@@ -363,7 +485,7 @@ export class DeviceSync {
       const listed = [{ id: me, name: myName, addedAt: (sameKeys && mine.addedAt) || this.now(), agree: keys.agree, sign: keys.sign }, ...kept];
       const bytes = await makeEpochRecord({ rootId, tail, recovery, devices: listed, secret });
       await this._begin({
-        rootId, recoveryPublicKey: recovery.publicKey, name: myName, keys, epoch: { tail, secret, bytes: toBase64Url(bytes) }, entry: null, removed: null, credentials: state?.credentials ?? null,
+        rootId, recoveryPublicKey: recovery.publicKey, name: myName, keys, epoch: { tail, secret, bytes: toBase64Url(bytes) }, entry: null, removed: null, credentials: state?.credentials ?? null, credentialsFor: state?.credentialsFor ?? null, superseded: state?.superseded ?? [],
       });
 
       // Into the new vault with everything; then the old one can go.
@@ -411,6 +533,7 @@ export class DeviceSync {
         await this.objects.put(this.prefix + entryName(state.rootId, state.epoch.tail, this.replica.deviceId), fromBase64Url(state.entry));
       }
       await this._adoptCredentials(state, names);
+      await this._checkSuperseded(state, names);
     }
     const result = await (await this._engine(state.epoch.secret)).sync();
     return { ...result, epoch: Number(state.epoch.tail.slice(0, 10)) };
@@ -435,6 +558,7 @@ export class DeviceSync {
     state.epoch = { tail: record.tail, secret, bytes: toBase64Url(bytes) };
     state.entry = null;
     state.credentialsSeen = 0;
+    state.passedOn = null;
     await this.replica.setMeta(STATE_KEY, state);
   }
 
