@@ -18,6 +18,18 @@
 //   replaceSecret()  with the recovery key: start a new epoch for the devices
 //                    to keep. This is how a device is removed, and how to get
 //                    back in with nothing but the recovery key.
+//   changeCredentials()  after the user has made a new access key for the
+//                    storage: use it, and pass it on to the other devices
+//   setupCode(), recoveryKit()  invite() and the recovery key as text, with
+//                    the storage details
+//
+// New storage credentials are passed on through the storage itself, sealed
+// under the current secret, as
+//
+//   <root id>/storage/<epoch name>/<number, 10 digits>
+//
+// holding { accessKeyId, secretAccessKey }. A device takes up the highest
+// numbered one it has not yet seen, after trying that they work.
 //
 // Everything here must run under the same lock as sync(), where several
 // processes share the replica's storage (browser tabs).
@@ -27,10 +39,13 @@
 //   { rootId, recoveryPublicKey, name, keys,       who we are, and whose word counts
 //     epoch: { tail, secret, bytes },              the current epoch and its record
 //     entry,                                       our device entry, if we joined in this epoch
-//     removed }                                    the epoch that left us out, if one has
+//     removed,                                     the epoch that left us out, if one has
+//     credentials, credentialsSeen }               storage credentials taken up since set-up, and
+//                                                  the number of the last such object looked at
 
-import { toBase64Url, fromBase64Url, utf8 } from './bytes.js';
-import { generateSecret, isSecret, deriveKeys } from './crypto.js';
+import { toBase64Url, fromBase64Url, utf8, fromUtf8 } from './bytes.js';
+import { generateSecret, isSecret, deriveKeys, seal, open } from './crypto.js';
+import { encodeSetup, encodeRecoveryKit } from './config.js';
 import { generateDeviceKey, generateRecoveryKey, rootId as rootIdOf, unwrapSecret, unwrapForRecovery, sign, verify, KeyError } from './keys.js';
 import {
   EPOCH_RE, DEVICE_RE, newEpochTail, epochName, entryName, makeEpochRecord, readEpochRecord, epochDeviceInfo, makeInvite, makeDeviceEntry, readDeviceEntry, resolveDevices,
@@ -38,6 +53,8 @@ import {
 import { SyncEngine } from './engine.js';
 
 const STATE_KEY = 'sync.device';
+const SEQ_RE = /^\d{10}$/;
+const credentialsName = (rootId, tail, n) => `${rootId}/storage/${tail}/${String(n).padStart(10, '0')}`;
 
 // reason:
 //   'not-set-up'  sync has not been set up on this device
@@ -59,19 +76,42 @@ const updateError = () => new MembershipError('update', 'Your other devices use 
 
 export class DeviceSync {
   // replica: a store-js Replica.
-  // objects: the object store (S3Client, or anything with the same four methods).
+  // objects: the object store (S3Client, or anything with the same four
+  //   methods). Or, so that the storage credentials can change:
+  // connect, credentials: a function from { accessKeyId, secretAccessKey } to
+  //   an object store, and the credentials this device was set up with.
+  // storage: the storage configuration (config.js), for setupCode() and
+  //   recoveryKit().
   // prefix: where in the bucket to work; '' or a path ending in '/'.
   // where: a string identifying the store and prefix, e.g. its address.
   // The rest (compactAfter, retryFor, retryAtLeast) is passed to the engine.
-  constructor({ replica, objects, prefix = '', where = '', now = Date.now, ...engineOptions }) {
+  constructor({ replica, objects, connect = () => objects, credentials = null, storage = null, prefix = '', where = '', now = Date.now, ...engineOptions }) {
     this.replica = replica;
-    this.objects = objects;
+    this.connect = connect;
+    this.credentials = credentials;
+    this.storage = storage;
     this.prefix = prefix;
     this.where = where;
     this.now = now;
     this.engineOptions = engineOptions;
     this._engines = new Map();
     this._queue = Promise.resolve();
+    this._use(credentials);
+  }
+
+  // Talk to the storage with these credentials from now on.
+  _use(credentials) {
+    const as = JSON.stringify(credentials);
+    if (as === this._connectedAs) return;
+    this._connectedAs = as;
+    this.objects = this.connect(credentials);
+    this._engines.clear();
+  }
+
+  async _load() {
+    const state = await this.replica.getMeta(STATE_KEY);
+    this._use(state?.credentials ?? this.credentials);
+    return state;
   }
 
   _queued(fn) {
@@ -90,7 +130,7 @@ export class DeviceSync {
 
   // -> { setUp, removed, epoch, deviceId, name }
   async status() {
-    const state = await this.replica.getMeta(STATE_KEY);
+    const state = await this._load();
     return {
       setUp: !!state, removed: !!state?.removed, epoch: state ? Number(state.epoch.tail.slice(0, 10)) : null, deviceId: this.replica.deviceId, name: state?.name ?? null,
     };
@@ -108,6 +148,7 @@ export class DeviceSync {
       const secret = generateSecret();
       const me = { id: this.replica.deviceId, name, addedAt: this.now(), agree: keys.agree, sign: keys.sign };
       const bytes = await makeEpochRecord({ rootId, tail, recovery, devices: [me], secret });
+      this._use(this.credentials);
       await this._begin({ rootId, recoveryPublicKey: recovery.publicKey, name, keys, epoch: { tail, secret, bytes: toBase64Url(bytes) }, entry: null, removed: null });
       return recovery;
     });
@@ -137,6 +178,7 @@ export class DeviceSync {
         throw new MembershipError('setup', 'The setup code is incomplete or damaged');
       }
       const tail = setup.epoch;
+      this._use(this.credentials);
       // The record the code speaks of must be there and genuine. If the
       // secret has been replaced since, it will have been deleted.
       const bytes = await this.objects.get(this.prefix + epochName(rootId, tail));
@@ -155,6 +197,82 @@ export class DeviceSync {
         rootId, recoveryPublicKey: setup.recoveryPublicKey, name, keys, epoch: { tail, secret: setup.secret, bytes: toBase64Url(bytes) }, entry: toBase64Url(entry), removed: null,
       });
     });
+  }
+
+  // A setup code for one other device: invite(), with the storage details.
+  async setupCode() {
+    const setup = await this.invite();
+    return encodeSetup({ storage: await this._storage(), setup });
+  }
+
+  // The recovery kit for the user to keep: the recovery key that setUp()
+  // returned, with the storage details.
+  async recoveryKit(recovery) {
+    return encodeRecoveryKit({ storage: await this._storage(), recovery });
+  }
+
+  async _storage() {
+    if (!this.storage) throw new TypeError('No storage configuration was given');
+    const state = await this.replica.getMeta(STATE_KEY);
+    return { ...this.storage, ...(state?.credentials ?? this.credentials ?? {}) };
+  }
+
+  // Use new credentials for the storage, and pass them on to the other
+  // devices. For after a device has been removed: the user makes a new
+  // access key at the storage provider, gives it here, and deletes the old
+  // one once the other devices have synced. Rejects, changing nothing, if
+  // the new credentials do not work.
+  changeCredentials({ accessKeyId, secretAccessKey }) {
+    return this._queued(async () => {
+      const state = await this._member();
+      const credentials = { accessKeyId: String(accessKeyId ?? '').trim(), secretAccessKey: String(secretAccessKey ?? '').trim() };
+      if (!credentials.accessKeyId || !credentials.secretAccessKey) throw new TypeError('Enter the access key and secret key for the storage');
+      const { names } = await this._list(state.rootId, this.connect(credentials));
+      const n = Math.max(state.credentialsSeen ?? 0, ...this._credentialNumbers(names, state.epoch.tail)) + 1;
+      const name = credentialsName(state.rootId, state.epoch.tail, n);
+      const { key } = await deriveKeys(state.epoch.secret);
+      // With the old credentials, which are known to work for writing.
+      await this.objects.put(this.prefix + name, await seal(key, name, utf8(JSON.stringify(credentials))));
+      state.credentials = credentials;
+      state.credentialsSeen = n;
+      await this.replica.setMeta(STATE_KEY, state);
+      this._use(credentials);
+    });
+  }
+
+  _credentialNumbers(names, tail) {
+    const base = `storage/${tail}/`;
+    return [...names].filter((n) => n.startsWith(base) && SEQ_RE.test(n.slice(base.length))).map((n) => Number(n.slice(base.length)));
+  }
+
+  // Take up the newest credentials another device has passed on, if any.
+  async _adoptCredentials(state, names) {
+    const n = Math.max(0, ...this._credentialNumbers(names, state.epoch.tail));
+    if (n <= (state.credentialsSeen ?? 0)) return;
+    const name = credentialsName(state.rootId, state.epoch.tail, n);
+    let credentials = null;
+    const bytes = await this.objects.get(this.prefix + name);
+    try {
+      const { key } = await deriveKeys(state.epoch.secret);
+      const c = JSON.parse(fromUtf8(await open(key, name, bytes ?? new Uint8Array())));
+      if (typeof c.accessKeyId === 'string' && c.accessKeyId && typeof c.secretAccessKey === 'string' && c.secretAccessKey) {
+        credentials = { accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey };
+      }
+    } catch { /* not from a device that belongs: ignore it */ }
+    if (credentials && JSON.stringify(credentials) !== this._connectedAs) {
+      // Only if they work: a failure to reach the storage at all ends the
+      // round, to try again; a refusal means they are no good.
+      try {
+        await this._list(state.rootId, this.connect(credentials));
+      } catch (err) {
+        if (err?.status !== 401 && err?.status !== 403) throw err;
+        credentials = null;
+      }
+    }
+    if (credentials) state.credentials = credentials;
+    state.credentialsSeen = n;
+    await this.replica.setMeta(STATE_KEY, state);
+    this._use(state.credentials ?? this.credentials);
   }
 
   // The devices that belong, as far as this one can tell:
@@ -186,6 +304,7 @@ export class DeviceSync {
   replaceSecret({ recovery, keep = [], name } = {}) {
     return this._queued(async () => {
       const me = this.replica.deviceId;
+      const state = await this._load();
       const wrong = () => new MembershipError('recovery', 'That is not the recovery key for this storage, or it is damaged.');
       let rootId;
       try {
@@ -235,7 +354,6 @@ export class DeviceSync {
         complete = oldEngine.complete;
       }
 
-      const state = await this.replica.getMeta(STATE_KEY);
       const mine = devices.find((d) => d.id === me);
       const sameKeys = state?.rootId === rootId && state.keys && mine && mine.agree === state.keys.agree && mine.sign === state.keys.sign;
       const keys = sameKeys ? state.keys : await generateDeviceKey();
@@ -244,7 +362,9 @@ export class DeviceSync {
       const secret = generateSecret();
       const listed = [{ id: me, name: myName, addedAt: (sameKeys && mine.addedAt) || this.now(), agree: keys.agree, sign: keys.sign }, ...kept];
       const bytes = await makeEpochRecord({ rootId, tail, recovery, devices: listed, secret });
-      await this._begin({ rootId, recoveryPublicKey: recovery.publicKey, name: myName, keys, epoch: { tail, secret, bytes: toBase64Url(bytes) }, entry: null, removed: null });
+      await this._begin({
+        rootId, recoveryPublicKey: recovery.publicKey, name: myName, keys, epoch: { tail, secret, bytes: toBase64Url(bytes) }, entry: null, removed: null, credentials: state?.credentials ?? null,
+      });
 
       // Into the new vault with everything; then the old one can go.
       const result = await (await this._engine(secret)).sync();
@@ -256,6 +376,7 @@ export class DeviceSync {
           const { vaultId } = await deriveKeys(oldSecret);
           await this._deleteAll(`${this.prefix}${vaultId}/`);
           await this._deleteAll(`${this.prefix}${rootId}/devices/${old.tail}/`);
+          await this._deleteAll(`${this.prefix}${rootId}/storage/${old.tail}/`);
           for (const t of tails) if (t < tail) await this.objects.delete(this.prefix + epochName(rootId, t));
         } catch {
           warnings.push('The old copy in the storage could not be deleted.');
@@ -289,6 +410,7 @@ export class DeviceSync {
       if (state.entry && !names.has(`devices/${state.epoch.tail}/${this.replica.deviceId}`)) {
         await this.objects.put(this.prefix + entryName(state.rootId, state.epoch.tail, this.replica.deviceId), fromBase64Url(state.entry));
       }
+      await this._adoptCredentials(state, names);
     }
     const result = await (await this._engine(state.epoch.secret)).sync();
     return { ...result, epoch: Number(state.epoch.tail.slice(0, 10)) };
@@ -312,11 +434,12 @@ export class DeviceSync {
     }
     state.epoch = { tail: record.tail, secret, bytes: toBase64Url(bytes) };
     state.entry = null;
+    state.credentialsSeen = 0;
     await this.replica.setMeta(STATE_KEY, state);
   }
 
   async _member() {
-    const state = await this.replica.getMeta(STATE_KEY);
+    const state = await this._load();
     if (!state) throw new MembershipError('not-set-up', 'Sync is not set up on this device.');
     if (state.removed) throw removedError();
     return state;
@@ -338,9 +461,9 @@ export class DeviceSync {
 
   // What is stored under a root: the epoch names (sorted, oldest first), and
   // every name there, relative to the root.
-  async _list(rootId) {
+  async _list(rootId, objects = this.objects) {
     const base = `${this.prefix}${rootId}/`;
-    const { keys } = await this.objects.list({ prefix: base });
+    const { keys } = await objects.list({ prefix: base });
     const names = new Set(keys.map((k) => k.slice(base.length)));
     const tails = [...names].filter((n) => n.startsWith('epochs/') && EPOCH_RE.test(n.slice(7))).map((n) => n.slice(7)).sort();
     return { tails, names };
@@ -372,7 +495,7 @@ export class DeviceSync {
     if (!this._engines.has(secret)) {
       const { key, vaultId } = await deriveKeys(secret);
       this._engines.set(secret, new SyncEngine({
-        replica: this.replica, objects: this.objects, key, vaultId, prefix: this.prefix, target: `${this.where}${vaultId}`, now: this.now, ...this.engineOptions,
+        replica: this.replica, objects: this.objects, key, vaultId, prefix: this.prefix, target: `${this.where}${vaultId}`, now: this.now, unknownEnvelope: 'junk', ...this.engineOptions,
       }));
     }
     return this._engines.get(secret);
