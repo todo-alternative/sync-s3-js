@@ -48,7 +48,12 @@ export class SyncEngine {
   // compactAfter: compact once this many objects have gone by since the last time.
   // retryFor, retryAtLeast: an object that cannot be read is tried again each
   //   round, and given up on only after this long (ms) and this many tries.
-  constructor({ replica, objects, key, vaultId, prefix = '', target, compactAfter = 200, retryFor = 3 * DAY, retryAtLeast = 5, now = Date.now }) {
+  // unknownEnvelope: what to make of an object whose version byte, which is
+  //   outside the encryption and so could have been written by anyone, is not
+  //   one we know. 'wait': it is from a newer version of the app. 'junk': it
+  //   is unreadable like any other; for when the vault's format is known from
+  //   elsewhere (device-sync.js), so that junk cannot stall a device.
+  constructor({ replica, objects, key, vaultId, prefix = '', target, compactAfter = 200, retryFor = 3 * DAY, retryAtLeast = 5, unknownEnvelope = 'wait', now = Date.now }) {
     this.replica = replica;
     this.objects = objects;
     this.key = key;
@@ -58,6 +63,7 @@ export class SyncEngine {
     this.compactAfter = compactAfter;
     this.retryFor = retryFor;
     this.retryAtLeast = retryAtLeast;
+    this.unknownEnvelope = unknownEnvelope;
     this.now = now;
     this.complete = false;
     this._queue = Promise.resolve();
@@ -184,10 +190,11 @@ export class SyncEngine {
     let payload;
     try {
       payload = JSON.parse(fromUtf8(await open(this.key, key.slice(this.prefix.length), bytes)));
-      if (payload?.v !== FORMAT) throw new SealError('version', 'Newer batch format');
+      // Inside the encryption, so written by a device that belongs.
+      if (payload?.v !== FORMAT) throw Object.assign(new SealError('version', 'Newer batch format'), { inside: true });
       if (!Array.isArray(payload.records)) throw new SealError('format', 'Malformed batch');
     } catch (err) {
-      if (err instanceof SealError && err.reason === 'version') {
+      if (err instanceof SealError && err.reason === 'version' && (err.inside || this.unknownEnvelope === 'wait')) {
         result.warnings.push('Another device is using a newer version of the app. Update this one to receive its changes.');
         return 'wait';
       }
