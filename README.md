@@ -12,9 +12,9 @@ the overview repository: [sync and encryption](../overview/docs/sync.md). Read
 that first.
 
 ```js
-import { createSync, AutoSync, generateSecret, encodeSetupCode } from '@todo-alternative/sync-s3';
+import { createDeviceSync, AutoSync, decodeSetup, decodeRecoveryKit } from '@todo-alternative/sync-s3';
 
-const config = {
+const storage = {
   endpoint: 'https://s3.us-east-1.amazonaws.com',
   region: 'us-east-1',
   bucket: 'my-bucket',
@@ -22,17 +22,36 @@ const config = {
   accessKeyId: '…',
   secretAccessKey: '…',
   addressing: 'path',             // or 'virtual': bucket in the host name
-  secret: generateSecret(),       // first device only; others get it in the setup code
 };
 
-const engine = await createSync({ replica: store.replica, config });   // store: a store-js TodoStore
-await engine.sync();              // one round: pull, push, maybe compact
+const device = createDeviceSync({ replica: store.replica, storage });   // store: a store-js TodoStore
 
-const auto = new AutoSync({ engine, replica: store.replica, onStatus: console.log });
+// The first device. Show the kit to the user to keep; do not store it.
+const recovery = await device.setUp({ name: 'Laptop' });
+const kit = await device.recoveryKit(recovery);
+
+await device.sync();              // one round: who belongs, then pull, push, maybe compact
+const auto = new AutoSync({ engine: device, replica: store.replica, onStatus: console.log });
 auto.start();                     // sync at start, after changes, and every minute
 
-encodeSetupCode(config);          // one line of text to carry to another device
+const code = await device.setupCode();          // one line of text, for one other device
+// there: const { storage, setup } = decodeSetup(code);
+//        await createDeviceSync({ replica, storage }).join(setup, { name: 'Phone' });
+
+await device.devices();                         // [{ id, name, addedAt, listed, via, self }]
+// Remove a device: keep the others. Needs the recovery kit.
+await device.replaceSecret({ recovery: decodeRecoveryKit(kit).recovery, keep: [/* device ids */] });
+await device.changeCredentials({ accessKeyId: '…', secretAccessKey: '…' });   // then delete the old key
+await device.leave();                           // stop syncing on this device
 ```
+
+Every call on a device must run under the lock that `sync()` runs under,
+where browser tabs share the replica's storage. `MembershipError.reason` says
+why a device may not sync (`removed`, `update`, `setup`, ...). The design is
+in [removing a device](../overview/docs/device-revocation.md).
+
+`createSync` and `encodeSetupCode`, the older kind with one secret shared by
+all devices, are still exported until the Android port has moved over.
 
 ## What is in it
 
@@ -41,10 +60,13 @@ encodeSetupCode(config);          // one line of text to carry to another device
 | `src/engine.js` | `SyncEngine`: the protocol. The comments explain the ordering that makes it crash-safe, and why compaction loses nothing. |
 | `src/crypto.js` | The secret, key derivation, and sealing and opening objects. |
 | `src/s3.js` | `S3Client`: put, get, delete, list, and Signature Version 4. |
-| `src/config.js` | Checking a configuration; setup codes. |
+| `src/config.js` | Checking a storage configuration; setup codes and recovery kits as text. |
+| `src/device-sync.js` | `DeviceSync`: devices that are added and removed, around the engine. Set-up, joining, removal and recovery, and passing on new storage credentials. |
+| `src/epochs.js` | The signed records of which devices belong, invitations and device entries. |
+| `src/keys.js` | Device keys, the recovery key, wrapping a secret to a device, signing. |
 | `src/auto.js` | `AutoSync`: when to run a round, and backing off after failures. |
 | `src/memory-store.js` | An in-memory object store for tests; documents the four methods the engine needs. |
-| `tools/fake-s3.mjs` | A small stand-in S3 server that checks request signatures. Used by the tests here and by the web app's browser tests. `npm run fake-s3` runs it on port 9000 for trying things by hand. |
+| `tools/fake-s3.mjs` | A small stand-in S3 server that checks request signatures, against a list of access keys a test can change. Used by the tests here and by the web app's browser tests. `npm run fake-s3` runs it on port 9000 for trying things by hand. |
 
 The library does not import `store-js`. It is given a Replica and calls a few
 of its methods.

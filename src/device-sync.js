@@ -15,6 +15,7 @@
 //   join()           another device, with what was in the setup code
 //   sync()           one round
 //   devices()        the devices that belong, as far as this one can tell
+//   leave()          stop syncing on this device
 //   replaceSecret()  with the recovery key: start a new epoch for the devices
 //                    to keep. This is how a device is removed, and how to get
 //                    back in with nothing but the recovery key.
@@ -392,11 +393,27 @@ export class DeviceSync {
   // [{ id, name, addedAt, listed, via, self }]. `listed` devices are in the
   // record the recovery key signed. The others joined since; `via` is who
   // invited them, who invited those, and so on.
-  devices() {
+  //
+  // With the recovery key, { signingKey, publicKey, unlock }, this works on a
+  // device that does not belong too, and shows the devices as
+  // replaceSecret() would find them: for choosing which to keep.
+  devices({ recovery } = {}) {
     return this._queued(async () => {
+      const tidy = (list) => list.map(({ agree, sign: _, ...d }) => ({ ...d, self: d.id === this.replica.deviceId }));
+      if (recovery) return tidy((await this._withRecovery(recovery)).devices);
       const state = await this._member();
       const record = await this._ownRecord(state);
-      return (await this._devices(state.rootId, record, state.epoch.secret)).map(({ agree, sign: _, ...d }) => ({ ...d, self: d.id === this.replica.deviceId }));
+      return tidy(await this._devices(state.rootId, record, state.epoch.secret));
+    });
+  }
+
+  // Stop syncing on this device: forget everything about the other devices
+  // and the secret. The tasks stay. Nothing in the storage is touched, so the
+  // device is still listed there until the secret is next replaced.
+  leave() {
+    return this._queued(async () => {
+      await this.replica.setMeta(STATE_KEY, null);
+      this._engines.clear();
     });
   }
 
@@ -417,44 +434,7 @@ export class DeviceSync {
   replaceSecret({ recovery, keep = [], name } = {}) {
     return this._queued(async () => {
       const me = this.replica.deviceId;
-      const state = await this._load();
-      const wrong = () => new MembershipError('recovery', 'That is not the recovery key for this storage, or it is damaged.');
-      let rootId;
-      try {
-        rootId = await rootIdOf(recovery.publicKey);
-        const probe = utf8('recovery key check');
-        if (!(await verify(recovery.publicKey, await sign(recovery.signingKey, probe), probe))) throw wrong();
-      } catch {
-        throw wrong();
-      }
-
-      // The newest epoch there is, and its secret, by way of the recovery key.
-      const { tails } = await this._list(rootId);
-      let found = null;
-      for (const tail of tails.reverse()) {
-        found = await this._fetchRecord(rootId, recovery.publicKey, tail);
-        if (found) break;
-      }
-      // A device that belongs has its own copy of the record it last took
-      // up. If the storage has nothing genuine as new as that, because the
-      // record there has been deleted or overwritten, work from the copy:
-      // otherwise a device could prevent its own removal.
-      if (state?.rootId === rootId && state.epoch?.bytes && !(found && found.record.tail >= state.epoch.tail)) {
-        const bytes = fromBase64Url(state.epoch.bytes);
-        const record = await readEpochRecord({ rootId, tail: state.epoch.tail, recoveryPublicKey: recovery.publicKey, bytes });
-        if (record) found = { record, bytes };
-      }
-      if (!found) throw new MembershipError('recovery', 'Nothing in this storage goes with that recovery key.');
-      if (!found.record.understood) throw updateError();
-      const old = found.record;
-      let oldSecret;
-      try {
-        oldSecret = await unwrapForRecovery(recovery.unlock, `${epochName(rootId, old.tail)}/recovery`, old.recovery);
-      } catch {
-        throw wrong();
-      }
-
-      const devices = await this._devices(rootId, old, oldSecret);
+      const { state, rootId, tails, old, oldSecret, devices } = await this._withRecovery(recovery);
       const wanted = new Set(keep);
       wanted.delete(me);
       const kept = [];
@@ -510,6 +490,51 @@ export class DeviceSync {
   }
 
   // --- Internals ---
+
+  // What the recovery key opens: the newest epoch record, its secret, and
+  // the devices there are. Works whether or not this device belongs.
+  async _withRecovery(recovery) {
+    const state = await this._load();
+    const wrong = () => new MembershipError('recovery', 'That is not the recovery key for this storage, or it is damaged.');
+    let rootId;
+    try {
+      rootId = await rootIdOf(recovery?.publicKey);
+      const probe = utf8('recovery key check');
+      if (!(await verify(recovery.publicKey, await sign(recovery.signingKey, probe), probe))) throw wrong();
+    } catch {
+      throw wrong();
+    }
+
+    // The newest epoch there is, and its secret, by way of the recovery key.
+    const { tails } = await this._list(rootId);
+    let found = null;
+    for (const tail of tails.reverse()) {
+      found = await this._fetchRecord(rootId, recovery.publicKey, tail);
+      if (found) break;
+    }
+    // A device that belongs has its own copy of the record it last took
+    // up. If the storage has nothing genuine as new as that, because the
+    // record there has been deleted or overwritten, work from the copy:
+    // otherwise a device could prevent its own removal.
+    if (state?.rootId === rootId && state.epoch?.bytes && !(found && found.record.tail >= state.epoch.tail)) {
+      const bytes = fromBase64Url(state.epoch.bytes);
+      const record = await readEpochRecord({ rootId, tail: state.epoch.tail, recoveryPublicKey: recovery.publicKey, bytes });
+      if (record) found = { record, bytes };
+    }
+    if (!found) throw new MembershipError('recovery', 'Nothing in this storage goes with that recovery key.');
+    if (!found.record.understood) throw updateError();
+    const old = found.record;
+    let oldSecret;
+    try {
+      oldSecret = await unwrapForRecovery(recovery.unlock, `${epochName(rootId, old.tail)}/recovery`, old.recovery);
+    } catch {
+      throw wrong();
+    }
+
+    const devices = await this._devices(rootId, old, oldSecret);
+    return { state, rootId, tails, old, oldSecret, devices };
+  }
+
 
   async _sync() {
     const state = await this._member();
