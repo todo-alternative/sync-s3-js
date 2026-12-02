@@ -442,3 +442,40 @@ test('compaction includes what another tab on the same device wrote', async () =
   await other.sync();
   assert.deepEqual(titles(other), ['From the other tab', 'From this tab']);
 });
+
+test('junk with a high number in a device\'s folder does not hide what that device writes next', async () => {
+  const objects = new MemoryObjectStore();
+  const config = baseConfig();
+  const clock = { t: Date.UTC(2026, 11, 4, 9) };
+  const a = await makeDevice({ objects, config, clock });
+  const b = await makeDevice({ objects, config, clock });
+  a.store.addTask({ title: 'Before the junk' });
+  await settle([a, b]);
+  // Anyone with the storage credentials can write this.
+  const { vaultId } = await deriveKeys(config.secret);
+  const junk = `user/${vaultId}/${a.id}/9999999999`;
+  objects.objects.set(junk, utf8('not one of ours'));
+  await b.sync();
+  a.store.addTask({ title: 'After the junk' });
+  await a.sync();
+  assert.equal((await b.sync()).pulled, 1);
+  assert.deepEqual(titles(b), ['After the junk', 'Before the junk']);
+
+  // It is given up on in the end, once, and stays given up on.
+  const state = async () => Object.values((await b.store.replica.getMeta('sync.state')).targets)[0];
+  assert.deepEqual(Object.keys((await state()).retry), [junk]);
+  let warnings = 0;
+  for (let day = 0; day < 8; day++) {
+    clock.t += 24 * 3600 * 1000;
+    warnings += (await b.sync()).warnings.length;
+  }
+  assert.equal(warnings, 1);
+  assert.deepEqual([(await state()).retry, (await state()).ignored], [{}, { [junk]: true }]);
+  a.store.addTask({ title: 'Later still' });
+  await settle([a, b]);
+  assert.equal(contents(a), contents(b));
+  // And forgotten once it is gone.
+  objects.objects.delete(junk);
+  await b.sync();
+  assert.deepEqual((await state()).ignored, {});
+});

@@ -129,7 +129,8 @@
           "fffa1ef2-22f9-4004-8eef-48cb4698c166": 2
         },
         "since": 0,
-        "retry": {}
+        "retry": {},
+        "ignored": {}
       }
     }
   }

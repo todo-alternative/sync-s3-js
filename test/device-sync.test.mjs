@@ -43,7 +43,7 @@ test('devices set up, join with an invitation, and sync', async () => {
   const { objects, devices: [phone, laptop], rootId, recovery } = await household(['Phone', 'Laptop']);
   assert.equal(contents(phone), contents(laptop));
   assert.deepEqual(titles(laptop), ['from Laptop', 'from Phone']);
-  assert.deepEqual(await phone.device.status(), { setUp: true, removed: false, epoch: 1, deviceId: phone.id, name: 'Phone' });
+  assert.deepEqual(await phone.device.status(), { setUp: true, removed: false, epoch: 1, deviceId: phone.id, name: 'Phone', oldCredentialsWork: false });
 
   assert.deepEqual(Object.keys(recovery).sort(), ['publicKey', 'signingKey', 'unlock']);
   const stored = JSON.stringify(await state(phone));
@@ -371,4 +371,21 @@ test('a failed upload of a new record is made good on the next round', async () 
   await settle([a, b]);
   assert.equal(contents(a), contents(b));
   assert.equal(fromBase64Url((await state(a)).epoch.bytes).length > 0, true);
+});
+
+test('a device cannot prevent its own removal by spoiling the epoch record', async () => {
+  const { objects, recovery, rootId, devices: [phone, laptop, tablet] } = await household(['Phone', 'Laptop', 'Tablet']);
+  const [recordKey] = under(objects, `${PREFIX}${rootId}/epochs/`);
+  // Overwritten, which a listing does not show, so nobody puts it back.
+  objects.objects.set(recordKey, utf8('TDE and junk'));
+  const done = await phone.device.replaceSecret({ recovery, keep: [laptop.id] });
+  assert.deepEqual([done.epoch, done.dropped], [2, [tablet.id]]);
+  await settle([phone, laptop]);
+  assert.equal(contents(phone), contents(laptop));
+  await assert.rejects(tablet.sync(), because('removed'));
+  // Deleted, likewise.
+  objects.objects.delete(under(objects, `${PREFIX}${rootId}/epochs/`)[0]);
+  assert.equal((await laptop.device.replaceSecret({ recovery, keep: [phone.id] })).epoch, 3);
+  await settle([phone, laptop]);
+  assert.equal((await phone.device.status()).epoch, 3);
 });
