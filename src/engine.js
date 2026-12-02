@@ -59,6 +59,7 @@ export class SyncEngine {
     this.retryFor = retryFor;
     this.retryAtLeast = retryAtLeast;
     this.now = now;
+    this.complete = false;
     this._queue = Promise.resolve();
   }
 
@@ -81,6 +82,9 @@ export class SyncEngine {
     // be safe even after a pull that was cut short. Waiting for a complete one
     // is caution, and avoids writing a full copy that is already behind.
     if (sawEverything && state.since >= this.compactAfter) await this._compact(state, result);
+    // Whether this device now holds everything the store did when the round
+    // began: nothing was left for later, and nothing is waiting to be retried.
+    this.complete = sawEverything && !Object.keys(state.retry).length;
     return result;
   }
 

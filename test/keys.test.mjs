@@ -16,8 +16,8 @@ function flip(text, index) {
 test('a secret wrapped to a device is read only by that device, in that context', async () => {
   const device = await generateDeviceKey();
   const secret = generateSecret();
-  assert.equal(fromBase64Url(device.publicKey).length, 65);
-  const wrapped = await wrapSecret(device.publicKey, 'root/0000000002/device-a', secret);
+  assert.equal(fromBase64Url(device.agree).length, 65);
+  const wrapped = await wrapSecret(device.agree, 'root/0000000002/device-a', secret);
   assert.equal(fromBase64Url(wrapped).length, 65 + 12 + 32 + 16);
   assert.equal(await unwrapSecret(device, 'root/0000000002/device-a', wrapped), secret);
   // What comes out is usable as a vault secret.
@@ -36,13 +36,15 @@ test('a secret wrapped to a device is read only by that device, in that context'
 test('wrapping the same secret twice gives different bytes', async () => {
   const device = await generateDeviceKey();
   const secret = generateSecret();
-  assert.notEqual(await wrapSecret(device.publicKey, 'c', secret), await wrapSecret(device.publicKey, 'c', secret));
+  assert.notEqual(await wrapSecret(device.agree, 'c', secret), await wrapSecret(device.agree, 'c', secret));
 });
 
 test('a device private key cannot be read out', async () => {
   const device = await generateDeviceKey();
-  assert.equal(device.privateKey.extractable, false);
-  await assert.rejects(crypto.subtle.exportKey('pkcs8', device.privateKey));
+  for (const key of [device.agreeKey, device.signKey]) {
+    assert.equal(key.extractable, false);
+    await assert.rejects(crypto.subtle.exportKey('pkcs8', key));
+  }
 });
 
 test('wrapping refuses what is not a public key or not a secret', async () => {
@@ -50,7 +52,7 @@ test('wrapping refuses what is not a public key or not a secret', async () => {
   const secret = generateSecret();
   await assert.rejects(wrapSecret('AAAA', 'c', secret), KeyError);
   await assert.rejects(wrapSecret(toBase64Url(new Uint8Array(65)), 'c', secret), KeyError, 'not a point on the curve');
-  await assert.rejects(wrapSecret(device.publicKey, 'c', 'short'), KeyError);
+  await assert.rejects(wrapSecret(device.agree, 'c', 'short'), KeyError);
   await assert.rejects(wrapSecret(null, 'c', secret), KeyError);
 });
 
@@ -67,8 +69,19 @@ test('the recovery key signs, and its public half verifies', async () => {
   assert.equal(await verify(recovery.publicKey, signature.subarray(0, 63), record), false, 'cut short');
   const someoneElse = await generateRecoveryKey();
   assert.equal(await verify(someoneElse.publicKey, signature, record), false, 'another recovery key');
+  assert.equal(await verify('nonsense', signature, record), false, 'not a public key');
+  assert.equal(await verify(recovery.publicKey, 'nonsense', record), false, 'not a signature');
   await assert.rejects(sign('nonsense', record), KeyError);
   await assert.rejects(sign(recovery.unlock, record), KeyError, 'the unlock secret is not the signing key');
+});
+
+test('a device signs with a key that stays on it', async () => {
+  const device = await generateDeviceKey();
+  const signature = await sign(device.signKey, utf8('an invitation'));
+  assert.equal(await verify(device.sign, signature, utf8('an invitation')), true);
+  assert.equal(await verify(device.sign, signature, utf8('another')), false);
+  assert.equal(await verify((await generateDeviceKey()).sign, signature, utf8('an invitation')), false);
+  assert.notEqual(device.sign, device.agree);
 });
 
 test('the root id names a recovery key', async () => {

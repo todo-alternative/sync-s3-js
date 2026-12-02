@@ -9,6 +9,7 @@ export { S3Client, S3Error, signRequest, sha256Hex } from './s3.js';
 export { MemoryObjectStore } from './memory-store.js';
 export { generateSecret, isSecret, deriveKeys, seal, open, SealError } from './crypto.js';
 export { normalizeConfig, encodeSetupCode, decodeSetupCode } from './config.js';
+export { DeviceSync, MembershipError } from './device-sync.js';
 
 // A sync engine for a replica and a configuration (see config.js).
 // options: { fetch, objects, compactAfter, retryFor, retryAtLeast, now } for tests and tuning.
