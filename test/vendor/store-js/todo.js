@@ -25,13 +25,19 @@
 import { Replica } from './replica.js';
 import { MemoryBackend } from './backends/memory.js';
 import { keyBetween, compareOrder, isOrderKey } from './order.js';
-import { localDate, isDate } from './dates.js';
+import { localDate, isDate, addDays } from './dates.js';
 import { isRecord } from './record.js';
 import { newId } from './ids.js';
 
 export const INBOX = 'inbox';
 export const SMART_VIEWS = ['myday', 'important', 'planned'];
 export const EXPORT_FORMAT = 'todo-alternative-export';
+
+const DAY = 86_400_000;
+const RECENT_DAYS = 7;
+
+// The groups of My Day suggestions, in the order they are shown.
+export const SUGGESTION_GROUPS = ['yesterday', 'overdue', 'today', 'upcoming', 'recent'];
 
 const byNewest = (a, b) => b.createdAt - a.createdAt || compareOrder(a, b);
 const byCompletion = (a, b) => b.completedAt - a.completedAt || compareOrder(a, b);
@@ -312,6 +318,36 @@ export class TodoStore {
     return result;
   }
 
+  // Tasks worth adding to My Day, as [{ group, tasks }] in SUGGESTION_GROUPS
+  // order, leaving out empty groups. Only open tasks not already in My Day
+  // are suggested, each in the first group it fits:
+  //
+  // - yesterday: in My Day yesterday and not finished, by newest.
+  // - overdue:   due before today, by due date.
+  // - today:     due today, by newest.
+  // - upcoming:  due after today, by due date.
+  // - recent:    created in the last RECENT_DAYS days, by newest.
+  suggestions() {
+    const { today, lastMyDay } = this._index();
+    const yesterday = addDays(today, -1);
+    const since = this.now() - RECENT_DAYS * DAY;
+    const groups = Object.fromEntries(SUGGESTION_GROUPS.map((g) => [g, []]));
+    for (const t of this._index().taskById.values()) {
+      if (t.completed || t.myDay) continue;
+      if (lastMyDay.get(t.id) === yesterday) groups.yesterday.push(t);
+      else if (t.dueDate && t.dueDate < today) groups.overdue.push(t);
+      else if (t.dueDate === today) groups.today.push(t);
+      else if (t.dueDate) groups.upcoming.push(t);
+      else if (t.createdAt >= since) groups.recent.push(t);
+    }
+    groups.yesterday.sort(byNewest);
+    groups.overdue.sort(byDue);
+    groups.today.sort(byNewest);
+    groups.upcoming.sort(byDue);
+    groups.recent.sort(byNewest);
+    return SUGGESTION_GROUPS.filter((g) => groups[g].length).map((group) => ({ group, tasks: groups[group] }));
+  }
+
   // What a task added while looking at a view should start with.
   defaultsFor(viewId) {
     if (viewId === 'myday') return { listId: INBOX, myDay: true };
@@ -374,6 +410,7 @@ export class TodoStore {
     const listById = new Map();
     const taskById = new Map();
     const stepById = new Map();
+    const lastMyDay = new Map(); // task id -> the date it was last in My Day, if not today
     for (const r of this.replica.all()) {
       const f = r.f;
       if (f.deleted) continue;
@@ -381,6 +418,7 @@ export class TodoStore {
         listById.set(r.id, { id: r.id, name: text(f.name), order: orderOf(f.order), createdAt: timeOf(f.createdAt) });
       } else if (r.type === 'task') {
         const completedAt = Number.isFinite(f.completedAt) ? f.completedAt : null;
+        if (isDate(f.myDay) && f.myDay !== today) lastMyDay.set(r.id, f.myDay);
         taskById.set(r.id, {
           id: r.id,
           listId: text(f.listId) || INBOX,
@@ -422,6 +460,7 @@ export class TodoStore {
       listById,
       taskById,
       stepById,
+      lastMyDay,
       views: new Map(),
     };
     return this._idx;

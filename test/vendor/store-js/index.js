@@ -1,4 +1,4 @@
-export { TodoStore, INBOX, SMART_VIEWS, EXPORT_FORMAT } from './todo.js';
+export { TodoStore, INBOX, SMART_VIEWS, EXPORT_FORMAT, SUGGESTION_GROUPS } from './todo.js';
 export { Replica, SCHEMA_VERSION } from './replica.js';
 export { MemoryBackend } from './backends/memory.js';
 export { IndexedDBBackend } from './backends/indexeddb.js';
