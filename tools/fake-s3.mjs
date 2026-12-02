@@ -14,12 +14,16 @@ const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 // Options:
 //   port         0 picks a free one
 //   pageSize     maximum keys per listing page (to exercise paging)
-//   credentials  { accessKeyId, secretAccessKey }: if given, with `sign`
-//                (signRequest from src/s3.js), request signatures are checked
-// Returns { url, port, buckets: Map<bucket, Map<key, Buffer>>, requests: [], close() }.
+//   credentials  { accessKeyId, secretAccessKey }, or a list of them: if
+//                given, with `sign` (signRequest from src/s3.js), request
+//                signatures are checked
+// Returns { url, port, buckets: Map<bucket, Map<key, Buffer>>, requests: [],
+// accepted, close() }. `accepted` is the list of credentials in force, which
+// a test may change (push a new access key, remove an old one).
 export async function startFakeS3({ port = 0, pageSize = 1000, credentials = null, sign = null } = {}) {
   const buckets = new Map();
   const requests = [];
+  const accepted = credentials ? [credentials].flat() : [];
 
   const server = createServer(async (req, res) => {
     const chunks = [];
@@ -45,7 +49,8 @@ export async function startFakeS3({ port = 0, pageSize = 1000, credentials = nul
 
     if (credentials && sign) {
       const auth = /Credential=([^/]+)\/\d{8}\/([^/]+)\/s3\/aws4_request, SignedHeaders=([^,]+), Signature=([0-9a-f]+)/.exec(req.headers.authorization ?? '');
-      if (!auth || auth[1] !== credentials.accessKeyId) return fail(403, 'InvalidAccessKeyId', 'Unknown access key');
+      const known = auth && accepted.find((c) => c.accessKeyId === auth[1]);
+      if (!known) return fail(403, 'InvalidAccessKeyId', 'Unknown access key');
       const payloadHash = req.headers['x-amz-content-sha256'];
       if (payloadHash !== createHash('sha256').update(body).digest('hex')) return fail(400, 'XAmzContentSHA256Mismatch', 'Body does not match its hash');
       const { signature } = await sign({
@@ -53,8 +58,8 @@ export async function startFakeS3({ port = 0, pageSize = 1000, credentials = nul
         url: url.href,
         headers: Object.fromEntries(auth[3].split(';').map((h) => [h, req.headers[h]])),
         payloadHash,
-        accessKeyId: credentials.accessKeyId,
-        secretAccessKey: credentials.secretAccessKey,
+        accessKeyId: known.accessKeyId,
+        secretAccessKey: known.secretAccessKey,
         region: auth[2],
         amzDate: req.headers['x-amz-date'],
       });
@@ -112,6 +117,7 @@ export async function startFakeS3({ port = 0, pageSize = 1000, credentials = nul
     port: actual,
     buckets,
     requests,
+    accepted,
     close: () => new Promise((resolve) => {
       server.closeAllConnections();
       server.close(resolve);

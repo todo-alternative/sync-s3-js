@@ -256,6 +256,13 @@ test('getting back in with only the recovery key', async () => {
   assert.equal(contents(fresh), everything);
   assert.deepEqual((await fresh.device.devices()).map((d) => [d.name, d.listed, d.self]), [['New laptop', true, true]]);
 
+  // Before that, it could see what devices there were, to choose from.
+  const looker = await makeDevice({ objects, clock, name: 'Looker' });
+  await assert.rejects(looker.device.devices(), because('not-set-up'));
+  assert.deepEqual((await looker.device.devices({ recovery })).map((d) => [d.name, d.self]), [['New laptop', false]]);
+  await assert.rejects(looker.device.devices({ recovery: { ...recovery, unlock: 'nope' } }), because('recovery'));
+  assert.equal((await looker.device.status()).setUp, false, 'looking changes nothing');
+
   // It carries on as any device, and can invite others.
   const another = await makeDevice({ objects, clock, name: 'New phone' });
   await another.device.join(await fresh.device.invite(), { name: 'New phone' });
@@ -388,4 +395,16 @@ test('a device cannot prevent its own removal by spoiling the epoch record', asy
   assert.equal((await laptop.device.replaceSecret({ recovery, keep: [phone.id] })).epoch, 3);
   await settle([phone, laptop]);
   assert.equal((await phone.device.status()).epoch, 3);
+});
+
+test('a device that leaves forgets the others, and can join again', async () => {
+  const { devices: [phone, laptop] } = await household(['Phone', 'Laptop']);
+  await laptop.device.leave();
+  assert.equal((await laptop.device.status()).setUp, false);
+  await assert.rejects(laptop.sync(), because('not-set-up'));
+  assert.deepEqual(titles(laptop), ['from Laptop', 'from Phone'], 'its tasks stay');
+  laptop.store.addTask({ title: 'made while away' });
+  await laptop.device.join(await phone.device.invite(), { name: 'Laptop' });
+  await settle([phone, laptop]);
+  assert.equal(contents(phone), contents(laptop));
 });
