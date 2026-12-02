@@ -1,0 +1,239 @@
+{
+  "about": "Encryption (formats.md section 6). `derive`: from each secret, the AES key (hex; HKDF with info \"object-encryption\") and vault id. `seal`: sealing `plaintext` (UTF-8) as object `name` with the given 12-byte `nonce` gives `sealed` (hex). `open`: opening `sealed` as `name` with `secret` gives `plaintext` (hex), or fails for `error`: \"format\", \"version\" or \"auth\". `secrets`: whether each value is a valid secret. `base64url`: bytes (hex) and their base64url text, both ways.",
+  "derive": [
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "objectKey": "9d60ee59d842ccc925d8636677fac72c92213c9c7acc0636cd6a80002df08aea",
+      "vaultId": "ef5ffc11abe4b4c4309a9a8f51c46bc5"
+    },
+    {
+      "secret": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA",
+      "objectKey": "86145f00abf60d84ed90a653e9cf1a482d4883bedf930e657e97170053910138",
+      "vaultId": "77315e7aa05c9b7d2dc0a6f9935d9f0c"
+    },
+    {
+      "secret": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "objectKey": "9bb3ddee70afc8387f05a89fe3c9934a09d8775fd4362d7dd8b08dc24d12739e",
+      "vaultId": "27195cb6b830605ef3f94c4c33e465f8"
+    }
+  ],
+  "seal": [
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "nonce": "000102030405060708090a0b",
+      "plaintext": "{\"v\":1,\"records\":[]}",
+      "sealed": "54444101000102030405060708090a0bf6ad156c680ddf513495dbbe8838557d7076801b686a3c5d6063967fc63788744d76770e"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "nonce": "ffffffffffffffffffffffff",
+      "plaintext": "",
+      "sealed": "54444101ffffffffffffffffffffffff8a42cc2fad78b9d885894c5d2badae29"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "name": "x",
+      "nonce": "a1a2a3a4a5a6a7a8a9aaabac",
+      "plaintext": "Ünïcödé ✓ 🙂",
+      "sealed": "54444101a1a2a3a4a5a6a7a8a9aaabacb9d54c0e905139dccc74efaa9a07ca70e82a97e7bee9b7743db7b5f8fcdbf83dec3ec799"
+    }
+  ],
+  "open": [
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "sound",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "54444101000102030405060708090a0bf6ad156c680ddf513495dbbe8838557d7076801b686a3c5d6063967fc63788744d76770e",
+      "plaintext": "7b2276223a312c227265636f726473223a5b5d7d"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "sound, empty plaintext",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "54444101ffffffffffffffffffffffff8a42cc2fad78b9d885894c5d2badae29",
+      "plaintext": ""
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "the name of another object",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000002",
+      "sealed": "54444101000102030405060708090a0bf6ad156c680ddf513495dbbe8838557d7076801b686a3c5d6063967fc63788744d76770e",
+      "error": "auth"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "a byte of the ciphertext changed",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "54444101000102030405060708090a0bf6ad156c690ddf513495dbbe8838557d7076801b686a3c5d6063967fc63788744d76770e",
+      "error": "auth"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "a byte of the tag changed",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "54444101000102030405060708090a0bf6ad156c680ddf513495dbbe8838557d7076801b686a3c5d6063967fc63788744d76778e",
+      "error": "auth"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "a byte of the nonce changed",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "54444101010102030405060708090a0bf6ad156c680ddf513495dbbe8838557d7076801b686a3c5d6063967fc63788744d76770e",
+      "error": "auth"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "version 2",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "54444102000102030405060708090a0bf6ad156c680ddf513495dbbe8838557d7076801b686a3c5d6063967fc63788744d76770e",
+      "error": "version"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "version 0",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "54444100000102030405060708090a0bf6ad156c680ddf513495dbbe8838557d7076801b686a3c5d6063967fc63788744d76770e",
+      "error": "version"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "not starting with TDA",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "74444101000102030405060708090a0bf6ad156c680ddf513495dbbe8838557d7076801b686a3c5d6063967fc63788744d76770e",
+      "error": "format"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "an error page from the storage",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "3c3f786d6c2076657273696f6e3d22312e30223f3e3c4572726f723e3c436f64653e41636365737344656e6965643c2f436f64653e3c2f4572726f723e",
+      "error": "format"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "only the header",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "54444101000102030405060708090a0b",
+      "error": "auth"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "header and a short tag",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "54444101000102030405060708090a0bf6ad156c",
+      "error": "auth"
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "about": "empty",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "",
+      "error": "format"
+    },
+    {
+      "about": "the wrong secret",
+      "secret": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA",
+      "name": "ef5ffc11abe4b4c4309a9a8f51c46bc5/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+      "sealed": "54444101000102030405060708090a0bf6ad156c680ddf513495dbbe8838557d7076801b686a3c5d6063967fc63788744d76770e",
+      "error": "auth"
+    }
+  ],
+  "secrets": [
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "valid": true
+    },
+    {
+      "secret": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA",
+      "valid": true
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "valid": false
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh",
+      "valid": false
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8A",
+      "valid": false
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh+",
+      "valid": false
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh/",
+      "valid": false
+    },
+    {
+      "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "valid": true
+    },
+    {
+      "secret": " AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "valid": false
+    },
+    {
+      "secret": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "valid": false
+    },
+    {
+      "secret": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "valid": false
+    },
+    {
+      "secret": "",
+      "valid": false
+    },
+    {
+      "secret": "not a secret",
+      "valid": false
+    },
+    {
+      "secret": null,
+      "valid": false
+    },
+    {
+      "secret": 42,
+      "valid": false
+    }
+  ],
+  "base64url": [
+    {
+      "bytes": "",
+      "text": ""
+    },
+    {
+      "bytes": "00",
+      "text": "AA"
+    },
+    {
+      "bytes": "0000",
+      "text": "AAA"
+    },
+    {
+      "bytes": "000000",
+      "text": "AAAA"
+    },
+    {
+      "bytes": "fbfffe",
+      "text": "-__-"
+    },
+    {
+      "bytes": "ff",
+      "text": "_w"
+    },
+    {
+      "bytes": "14fb9c03d97e",
+      "text": "FPucA9l-"
+    },
+    {
+      "bytes": "746f646f2d616c7465726e6174697665",
+      "text": "dG9kby1hbHRlcm5hdGl2ZQ"
+    }
+  ]
+}

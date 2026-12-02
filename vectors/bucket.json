@@ -1,0 +1,526 @@
+{
+  "about": "A bucket as real devices left it, and what a new device makes of it (formats.md section 8). `config` is the sync configuration. `bucket` is every object in it: `key`, the bytes in hex, and for those that open, the batch inside (for reading only). `pull`: a device with no data and device id `deviceId` runs one round of sync at time `now` (ms): `result` (pulled = records changed here, pushed = records sent; warnings may be worded differently), `state` (the sync state it saves, formats.md 8.3; `current` and `targets` keys are the target string) and `records` (all its records afterwards, sorted by id) must match. `again`: the same device runs another round at `now`, a day later.",
+  "config": {
+    "endpoint": "https://nyc3.digitaloceanspaces.com",
+    "region": "nyc3",
+    "bucket": "my-tasks",
+    "prefix": "me/todo",
+    "accessKeyId": "a",
+    "secretAccessKey": "s",
+    "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+  },
+  "vaultId": "ef5ffc11abe4b4c4309a9a8f51c46bc5",
+  "bucket": [
+    {
+      "key": "me/todo/0000/x",
+      "bytes": "616e6f74686572207661756c742c206f72206e6f74206f6e6520617420616c6c",
+      "contents": null
+    },
+    {
+      "key": "me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5/1b4e28ba-2fa1-41d2-883f-0016d3cca427/0000000001",
+      "bytes": "54444101d72f274f273ff6d6d3b802d3349949a1f0f7f3f184f6b09923043dd9ba8e0c66f1c53eb4f5fa5eda9b3767d1789946401a71875c4b05c12fb196b0c301a23ea7c5d4481107b9f1413b5c2053afc70fc379f8c73c3a9632b8c4e17ddd54867019365554ad1065cce35bf01302e65118357b9cb60e5aab2fcdf2c1e8142e653fc78be13570681cb8ca605d8fbf135acd4d612f49468f417e72bedd24686a795757eeef3b8a64acf82dda7e5c806d5892498ab5d99a745b0c6438d59c3f2d390a83e09a44bb2dbbddfaff910e2a687efc875db97089af88aca52daa40f6ef810994443a55bdc4331c57e14bd6b37162286a331369ad6cbe18380c11209b723424513b4a265add8373fff4a10a9466691d64f29783327a9a69d96b0a0a9dd7a50b14c4d867e922f0bb380f4310c1a29527d2286c83b7f08235c1081557cf0c47d6d08ac72b58fb95f97999c633bdbb56b2978c6949a8ef4ec3624a4a1b3f3e1153a86a0adb9959a8a899b3027e71f480b034d75944b5dd379fcff6653cf43e3b4fbd635cc2ab2c75861d0e5f1eb5a12bdebabb4278e1789d65b8ea4b2b0b1a99fcf649d83817f1",
+      "contents": {
+        "v": 1,
+        "records": [
+          {
+            "id": "f0000000-0000-4000-8000-000000000001",
+            "type": "task",
+            "f": {
+              "listId": "inbox",
+              "title": "From device c",
+              "order": "V",
+              "createdAt": 1796115665000,
+              "deleted": false
+            },
+            "s": {
+              "listId": "0mj1x2k9a-000-devicecc",
+              "title": "0mj1x2k9a-000-devicecc",
+              "order": "0mj1x2k9a-000-devicecc",
+              "createdAt": "0mj1x2k9a-000-devicecc",
+              "deleted": "0mj1x2k9a-000-devicecc"
+            }
+          }
+        ],
+        "futureField": "ignored by readers"
+      }
+    },
+    {
+      "key": "me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5/1b4e28ba-2fa1-41d2-883f-0016d3cca427/0000000002",
+      "bytes": "5444410185d4c92d6c12fab0786ec8605e146f59506be790f121ae0657009efad4065a8c4d29ecb5ee9fc9291919a22a3fe0f9d65eb694370f93fb99ff36b0f41164958f05b8cd94",
+      "contents": {
+        "v": 2,
+        "records": [],
+        "somethingNew": true
+      }
+    },
+    {
+      "key": "me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5/1b4e28ba-2fa1-41d2-883f-0016d3cca427/0000000003",
+      "bytes": "5444410107c2a670f576a8ed332e5723ccc072f648074cb6c075cf3d3a46c41634d0ea8ef02e79f6133b2a649cffb42951fb3ce086418af2d8b316d80166c312df8c0850fb11c8a8cf08ebbdae306dc0653e522addde1c0f2064e20a9c9e756ed94f7dc873ba912ce5fc39cd8ec472353541b54e0a16ef88cf174a31e33d3c75d73eba79ec5abdfee4df51411fe205a46a879e4fec8ee94f8facec8860c826b41d4cb0ca4b7b0fac341a091de9038a2a2f803c1e5c22e45094475429c186ba7cacc5e83dbb3b08f66f0829ff83df987fdc1e74280a34a4ab8bb47fcf68b4dac18f4c929cd46308623b048874fbc59bbc87eac21bdf7cab008155e959fe449f676f1c9073b0525baf3b7b176409496de1cf27af551dbf042660604217e4d69506c1bae249f6073312467224d6364cfaa662ce8215c5f784eb4ef610cccaae5d5a9f7e77588cd5aa135dd55a6cc0bb6b372f8157002f705104be6882a34e60c6aba3ef7e90b76c0f89caa7a43ff57aeb41a3457f12595837a55598ed868ec9f92a679e700a85ef4f2eec2fc7cf3bf021118fcd81ae407eb95a751c3b4b9f",
+      "contents": {
+        "v": 1,
+        "records": [
+          {
+            "id": "f0000000-0000-4000-8000-000000000002",
+            "type": "task",
+            "f": {
+              "listId": "inbox",
+              "title": "After the newer object: not read yet",
+              "order": "V",
+              "createdAt": 1796115665000,
+              "deleted": false
+            },
+            "s": {
+              "listId": "0mj1x2k9a-000-devicecc",
+              "title": "0mj1x2k9a-000-devicecc",
+              "order": "0mj1x2k9a-000-devicecc",
+              "createdAt": "0mj1x2k9a-000-devicecc",
+              "deleted": "0mj1x2k9a-000-devicecc"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5/2101c54f-d1d0-4ab2-a574-cb378aaef5b1/0000000003",
+      "bytes": "54444101f9fdee5de091c894dff72e59362bdf4923382e0233c6e5e3c7e9138d2a56ad28b705273a363a71f88ad5851cf83e430d31a3900b76365f0c77b1f595454e738c56898bfba987fd5e2b3220ffcd4b7e6539371ce30dcdcb086c85e59626715470752559da954062dafeeba74ca8c48011d0c2fd1f7dfbbcd017cc39f0c8ac590de4e855ecc927acf78493ef7c5edd10592e8d23fe33fdca65996eef4f3ec07276dc6aa34c489051bb351645379ea53bfbe63b44070094eac5ecc47610ea80f4c126f5d6925b88262a22417ac2cec59e6d22925dd9cc42e827bb3705a487a6beb73c3cf7d8b410e8e666a037a8f84417fb9121fc594d2eaa0bdb195c7b15dc345c981a0dfaddec5ada1fef7eacfa2a241dcd289505714676d80337146a01abdab835562bfd12f867d6cf177a399a8acaf3a3703c6189a90b398f9788986732a78987b5c9b3db7340674fc98b6d0d1eabd0256dca9b2f4951f797e6d030a69a31f472dbee491a1326f22892470342a5ee9ef44b08b11629d26482a0f6f4074eb2898f39680d967b7ed48f57c278b59f337a9b6a690503b355f58c8690ed8bd2ac7a43a285f161381fba70131d40ecf4ec603bb488eab5a2de91af3a93f2ff803a135b5d7b25adba49b994732f0eb1b9e032149e53990fb1b7457a9bc3ac0959c7284bb655f89470bc28ca760a4d6613f43e595fd68d3264e0d13f7ba1b44845539413ac3e8febdaeca4fb1fb8c7e21e44283f2c151a35fe578c4be3964ba3725c1373926eaa901af3a617fe88eb9ccc4d05c60cbdb01478c296aceaf9ef3f27edf6f57e2317cfed658cd618a782235b0209842e5e529e44195265fa3672090937bf9807659054d8fc72b3e6fc06536e96ac6b011aeddd95ef795872db3b1d43f77e272692e7e62eb18137093557e7232cf9aeaff5923cdde45e9b4dd29d2c8bdd4746777de00d4982859e0af6927899e10985cc8ff2347341739d1add10cc601e8c5d9bfcc49f5237ca90beb125a40cd922b0589986399bef7c97d645380fd45689afbd620ab88c1c42cb921a944ae65dabd20f4d3abbdcba71e488a5cc3f8e8e4ae7dbc6c24feeaf19ce5d4db289993fd352b4d2043d3d0d5dcada8d787ddc3393773055101459d82e05bb677e0a0b4a0f09545c2b3362cf3e1392c87e0122fc73de04d23797fbc52d21892c68ededdfef76db4ea3c496ece282073745757664c670e7a3d444751fb95dc801af421625e86883257f5015a141a4f433cd8bf02f3433a428a99487d2e28e5fc9edafd435b5978b0f07fad7100019d132d57b8cc099e281a153d361c71611d93be721ebbeaf10bd2bb707710d2591513c4b77cd26332aca2c82a67a7a5989d6ba2414ff37b780fd7cefdd11638335b0de6379a65a2e0113ebc8553f39b35ab941f32af99313f239a13bc35653f0b22010decadf8dff40f9465f6129e4d94dcb549f382067f8027dc0373c4f151b9c35906b4f1e381f5cdd79d9945702c427e7cc6ec2293de8ef711f40f1c0b7d44247415527a61a9926f816ba5e01becb0362f39e43820765c68f894c662fbc831ee1a2c019ef5276ad1a35d9ce1afa91a53eca994d8a1fd2ace298796a2352be6a179fc36e7a0b46884aee9455e38192da03efa5d508808ad4bedda02e2d58832e63c208be5e78554f1bd8ea5ad1dc0086a7ea1c9dc3fdd1a4b9d20a15a91c454b09cfd42a4cca7a283d7cde9df98af5bd3d4a7aaebde99f08d75b80c62c332d6cb65ff8ebc0705bf4b5a2fdb76b34437d452f299d348d99d2e4d6f47dc78aaa93246a35f8f40c1f49d6060e56d75b0b0dbe03d5cf167e11edfd806e1d9e29fe7e2bd00fdb5feb92eeb79eaf40adf363d3ea979fddb4c4f8f23594a058ff21b24368ed8eda893ca93bdb40b85028e0383f096ca05741011849ddb9a161d220b69cc7dd02c025a90ca00e19d1ced16be5ac2b254d673e378dd6f9b27e5574ea9dff4db9ac268394cec6bfd5bd2d3c9e9e6d86d06c3011f35003cec27e4c7ebf8ba0a966e6678b70dac9a0ef939baf5721721d7ab4cc298ca802db078e410c3d85f921e2cc315750bddc1b93d55b2f28f24420d8834bf28fdeed633bd20d7b6f4b57faeec6f7450e0675348c65119d70c0f77f37f5a9e65db4d970b74aa7eece91b4aa4fbeb37b845bc5015379b241eac2579725c987a0ef019398c985c24fa8146ff1c896eca0df6b08416a4e6b60d84f84a151d7cc275767c816d098004604014a049f86d2f5b10784b017676efdde593c19ae16569f2d806812094edc354697515b3915ce0f5640cf4b33af8df4ed067c5a530a0d52f657edb3658513a58164cbfee4e98b6021d000a2391b5168a1bd32c25cb36711c2cccb2ba54003dd05b552b5cb9c77a231ce786e641f3bbd0bc1e9d7a51242291243ae9d60725c3241a5c3795bda5c2f976881c3d9cdae3e8d2f543566c5560d6e4b519f475035cbe51d889777d24f54a23c9619c2a70678d1244f6f307dac4e9995367992405becd7f61507194cb0310288bcc55b996008af20948a176aa870802420c85ae3a16e24c4964b0119fa50f46b43b66a899fce77dc2abba55fa58c18e152a6b67c724b0ec0d6072c716b9b3eadfd099710d7e5b50cd0778b41037f7494628e13c3b3f37e7e55a9b454d6534d2e10d5d5c909a0b75c930d8ecbdc7c2da04bced56aaa4f01d2b23a60dd894c9568de23b1da0499457672ffaf069ec00588617170ce94c63c7325794f32f1400c21c5ba44b92c125de55ae4db918456ed88ec2d89845c1274e8658ea2938e5c5dba0cb25abe99da68b4cc2e266b9ef6fdfac887a596b462549213bb202573d7f75b33c1f5b1",
+      "contents": {
+        "v": 1,
+        "records": [
+          {
+            "id": "ad853bb3-ccd5-44d4-9454-d38d6d2600c7",
+            "type": "list",
+            "f": {
+              "name": "Groceries",
+              "order": "V",
+              "createdAt": 1796115600000,
+              "deleted": false
+            },
+            "s": {
+              "name": "0mx4guqo0-000-deviceaa",
+              "order": "0mx4guqo0-000-deviceaa",
+              "createdAt": "0mx4guqo0-000-deviceaa",
+              "deleted": "0mx4guqo0-000-deviceaa"
+            }
+          },
+          {
+            "id": "60b0d44a-edcc-4e91-9060-dc0536cd9fd0",
+            "type": "task",
+            "f": {
+              "listId": "ad853bb3-ccd5-44d4-9454-d38d6d2600c7",
+              "title": "Oat milk",
+              "note": "",
+              "important": true,
+              "completedAt": null,
+              "myDay": null,
+              "dueDate": null,
+              "order": "V",
+              "createdAt": 1796115600000,
+              "deleted": false
+            },
+            "s": {
+              "listId": "0mx4guqo0-001-deviceaa",
+              "title": "0mx4gw3a0-000-deviceaa",
+              "note": "0mx4guqo0-001-deviceaa",
+              "important": "0mx4gus7k-002-devicebb",
+              "completedAt": "0mx4guqo0-001-deviceaa",
+              "myDay": "0mx4guqo0-001-deviceaa",
+              "dueDate": "0mx4guqo0-001-deviceaa",
+              "order": "0mx4guqo0-001-deviceaa",
+              "createdAt": "0mx4guqo0-001-deviceaa",
+              "deleted": "0mx4guqo0-001-deviceaa"
+            }
+          },
+          {
+            "id": "8514c6c0-044c-474f-b97b-385dbfc9c0da",
+            "type": "task",
+            "f": {
+              "listId": "inbox",
+              "title": "Call the bank",
+              "note": "",
+              "important": false,
+              "completedAt": null,
+              "myDay": "2026-12-01",
+              "dueDate": null,
+              "order": "V",
+              "createdAt": 1796115600000,
+              "deleted": false
+            },
+            "s": {
+              "listId": "0mx4guqo0-002-deviceaa",
+              "title": "0mx4guqo0-002-deviceaa",
+              "note": "0mx4guqo0-002-deviceaa",
+              "important": "0mx4guqo0-002-deviceaa",
+              "completedAt": "0mx4guqo0-002-deviceaa",
+              "myDay": "0mx4guqo0-002-deviceaa",
+              "dueDate": "0mx4guqo0-002-deviceaa",
+              "order": "0mx4guqo0-002-deviceaa",
+              "createdAt": "0mx4guqo0-002-deviceaa",
+              "deleted": "0mx4guqo0-002-deviceaa"
+            }
+          },
+          {
+            "id": "7018650d-7911-4190-985a-57a6aac69d40",
+            "type": "step",
+            "f": {
+              "taskId": "60b0d44a-edcc-4e91-9060-dc0536cd9fd0",
+              "title": "Oat, not dairy",
+              "completed": false,
+              "order": "V",
+              "createdAt": 1796115602000,
+              "deleted": false
+            },
+            "s": {
+              "taskId": "0mx4gus7k-001-devicebb",
+              "title": "0mx4gus7k-001-devicebb",
+              "completed": "0mx4gus7k-001-devicebb",
+              "order": "0mx4gus7k-001-devicebb",
+              "createdAt": "0mx4gus7k-001-devicebb",
+              "deleted": "0mx4gus7k-001-devicebb"
+            }
+          }
+        ],
+        "covers": {
+          "f229a5e4-db3e-4714-8128-e0f4fae27e07": 1
+        }
+      }
+    },
+    {
+      "key": "me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5/6FA459EA-EE8A-4CA4-894E-DB77E160355E/0000000001",
+      "bytes": "6e6f74206120646576696365206964",
+      "contents": null
+    },
+    {
+      "key": "me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5/6fa459ea-ee8a-4ca4-894e-db77e160355e/0000000001",
+      "bytes": "54444101b8263b2e37f5ad28e926d64b35aa030b540c821136b49b886f51f55d387fcb5b78fc1dd463aa35747b155f83abcc0792",
+      "contents": null
+    },
+    {
+      "key": "me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5/6fa459ea-ee8a-4ca4-894e-db77e160355e/0000000002",
+      "bytes": "54444101e7db38422d5727962bfd0e0ba27cd6f21078415a364cff5ef1ba3b63197baa39d38bfb7feb08370a6ce612a7597caa239ce10c05c9788b1329abd3778520649555396793c91d82a81e8b6203c2d8f79a03bf20e00e61ca10d8b4cc26796864d911fe060f0695aee73e537228412c952cdfbca5458c407beb72f912fdd32783ded068f8499ef95f4117833958050dcfb34906a204bb7a43b0c1c3a716025e7703b5d9fe77c468182e1804ad316d861fedf4028776041107ad15c7504d3c4b7c44fde2ba6130f667057308b07e1e86edaa0bfb7869a66d72833c6c1064754449cdb3490999b743533bfcee787bf1d51b7474cd1fd39916ca84518fce3f92c913f45d16b92fe046db8acb8724f7c7a4edb80f3e1fd0abe448c8e21f717d7edce8291ec0a8e063727dada0e484e8fb1e69d0885f3d0d6a5f4e7199651acd42a0f7f491111b6fd558e303abc37fcf1bb83c13bff88034dfc4d4aeada6e62cc5945d581c9dd3e8b8dbc212725bb0b711ae59852e3c7f35b998892166fa0f0c6fb191bf1a236a724da4d4a670274e7e4fa39dbfde37",
+      "contents": {
+        "v": 1,
+        "records": [
+          {
+            "id": "f0000000-0000-4000-8000-000000000003",
+            "type": "task",
+            "f": {
+              "listId": "inbox",
+              "title": "From device d",
+              "order": "V",
+              "createdAt": 1796115665000,
+              "deleted": false
+            },
+            "s": {
+              "listId": "0mj1x2k9a-000-devicecc",
+              "title": "0mj1x2k9a-000-devicecc",
+              "order": "0mj1x2k9a-000-devicecc",
+              "createdAt": "0mj1x2k9a-000-devicecc",
+              "deleted": "0mj1x2k9a-000-devicecc"
+            }
+          },
+          {
+            "id": "broken"
+          }
+        ]
+      }
+    },
+    {
+      "key": "me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5/6fa459ea-ee8a-4ca4-894e-db77e160355e/readme.txt",
+      "bytes": "6e6f7420616e206f626a656374206f66206f757273",
+      "contents": null
+    },
+    {
+      "key": "me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5/f229a5e4-db3e-4714-8128-e0f4fae27e07/0000000002",
+      "bytes": "54444101ae459eb821f9331b72f91150160832579f3015b48308224bbff05ca9913b33339902b3dd26f575c5639d627dd126580ba863b08ff40bd9234348195319edf99a3d0e898b012c8974bd6a35283fce83f571137dd5809f0cf974daf6daf4d3584bcc7c6a08920469feba86321be99abdb1e645605f81f29bc6748156c05c19537edf7b1881dab10206ea3d54d1c9ee3401d4203944cdc737f6a5bae41b650d4b703253b033bf759c935019230d19823874cbbfee84e9d6463d074966039e7667a679bc3d5b9a8ab53e1f26e567e65235dcda1aec0fe149d57b28b4a12a40acfc9ac5464ba72b6d235994e4f4a05dd1311fd30090bf51b58dd6930e581dabec6d12c003dfd5e400e7bd3af1f66089ad5509edc0c8248f9867ba3468b391e2f5f55a5b3bbf46cc9db854107d371480b601ca1d80e751ac3e6a12ee8964fe8456dcf4e56e8e4850b303c9141b4f4d11c296438f6fe99447c1853797e5fe725095ee80cdf773b6656f3132eefe9b5446d46017e26d7b77d0dae3f57ac29b8d276b5ff3361b342aa3d2ca024568fe571bea4e0eedcffab2c5bc5e6039a6462a55c42e03cdb89585216e2b023ada72c76b675592f401a1b316dc5f4774142c58f691f29841aa2321786d8566e354b8b2ca908afb319752d5d4719e118b2cc818fc0aad3e6d70c78b788f7d92c8317daa7f9ffbea7015a840e5e056727c38b5bea2e69438ec141f4f06c4669871f795e230c9d2f72c4019bc442f80f7bb2050d5de755a376088178520100f0ab7eeb0dd31bade2338f980e0ed9d31a46413cd494be9b90248ed308e1820206f12b7d0656114eef386dd019519edf23bed57328779fcb595708f6f35d8a0cc02813b569b87f15f81c5e5568f225c1edca049841fa65dc08e17f26f2db3870b15f3d31a0764bee72d34ea9636e3c3c52ade38bbd78b5f7b9f95f2f116c0de6439e0bc5ce5cbe44eb3007fc169fff8bbd179eb62b6fbbfee201c9605d2c8610c0acbbc541ee9660abb4133653b0a2e7ba07273d6d2c20a531566f97424b4e147d782f6887f7b2e48261b2497d107f87630d5e39c69aec16e76d179eed72109c47ecd42b5760e5c1a22727128273ac79cee2797922eec62a103dc8f9bee0690c7b9211e3d6e90146ba78b5141104812ab92820700a413d4da9337d770f1300286bb2b59b23bc7130221fc45aa95ef303878ca2053d27901b467c13ab2dc88975ac4a1cef4fc54b23c662af990f29ee8c663516ef2c3c6c1bfc176946bce1a82d2f79fed15edcc8b138086df2e31838d2f4b6d1928d28e2bcf5ddb69fd6e1419d573d696eac430fa07ab55c2b32ff20e715ea048700f49ff3f89f978155b71071a1d154b9fd47f439f64c57f6669916986881fa04ad0b2593c9956934e12594a2c5a6aa178ef8eceddc841b54cb9ff6c3e195073fe0e0ec954c0c60c2b4d8e7d1bf052e425b3ddbecf0ea45880206ca4b4be01e5b18fd9cd9d3ac4117f617c856e452eeee87aa48ab4b113bbee9eec991dad3887e308d129aeaeae00570b9999c3f1b918c76afc0be702f5679b47c9c70d82a5fee8d3d5ae33d8a81881f30f66a516c5dfbde2ae053585f1a31e588e1f6e416b8bf51e139734f2cf0a7c15d79fa3118e12b9fe15348ffc373216ed2e5a4d45daae1c1ed79ccc9de8f571253d2b88624bd8dba5814a0efb8ce58b87ce351382a263c80a0d85380d7059013ecf9cab19658f31da096f28aba621257bd8b8e8f38159fa8ec7ee1497401bbffd821d2db9dbd0f7ce7e74dda24c793532ca4cd07c7e70e9f36e3b9730f538b4",
+      "contents": {
+        "v": 1,
+        "records": [
+          {
+            "id": "60b0d44a-edcc-4e91-9060-dc0536cd9fd0",
+            "type": "task",
+            "f": {
+              "listId": "ad853bb3-ccd5-44d4-9454-d38d6d2600c7",
+              "title": "Oat milk",
+              "note": "",
+              "important": true,
+              "completedAt": 1796115664000,
+              "myDay": null,
+              "dueDate": null,
+              "order": "V",
+              "createdAt": 1796115600000,
+              "deleted": false
+            },
+            "s": {
+              "listId": "0mx4guqo0-001-deviceaa",
+              "title": "0mx4gw3a0-000-deviceaa",
+              "note": "0mx4guqo0-001-deviceaa",
+              "important": "0mx4gus7k-002-devicebb",
+              "completedAt": "0mx4gw41s-000-devicebb",
+              "myDay": "0mx4guqo0-001-deviceaa",
+              "dueDate": "0mx4guqo0-001-deviceaa",
+              "order": "0mx4guqo0-001-deviceaa",
+              "createdAt": "0mx4guqo0-001-deviceaa",
+              "deleted": "0mx4guqo0-001-deviceaa"
+            }
+          },
+          {
+            "id": "a822a4ff-a3ca-4632-a765-941615984fd8",
+            "type": "task",
+            "f": {
+              "listId": "ad853bb3-ccd5-44d4-9454-d38d6d2600c7",
+              "title": "Bread",
+              "note": "",
+              "important": false,
+              "completedAt": null,
+              "myDay": null,
+              "dueDate": null,
+              "order": "V",
+              "createdAt": 1796115664000,
+              "deleted": true
+            },
+            "s": {
+              "listId": "0mx4gw41s-001-devicebb",
+              "title": "0mx4gw41s-001-devicebb",
+              "note": "0mx4gw41s-001-devicebb",
+              "important": "0mx4gw41s-001-devicebb",
+              "completedAt": "0mx4gw41s-001-devicebb",
+              "myDay": "0mx4gw41s-001-devicebb",
+              "dueDate": "0mx4gw41s-001-devicebb",
+              "order": "0mx4gw41s-001-devicebb",
+              "createdAt": "0mx4gw41s-001-devicebb",
+              "deleted": "0mx4gw41s-002-devicebb"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5/notes/0000000001",
+      "bytes": "6e6f74206120646576696365",
+      "contents": null
+    }
+  ],
+  "pull": {
+    "deviceId": "8636fc67-bb26-4d3c-b9de-a6cac372febd",
+    "now": 1796115666000,
+    "result": {
+      "pulled": 8,
+      "pushed": 0,
+      "compacted": false,
+      "warnings": [
+        "Another device is using a newer version of the app. Update this one to receive its changes."
+      ]
+    },
+    "state": {
+      "current": "https://nyc3.digitaloceanspaces.com/my-tasks/me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5",
+      "targets": {
+        "https://nyc3.digitaloceanspaces.com/my-tasks/me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5": {
+          "seq": 0,
+          "cursors": {
+            "1b4e28ba-2fa1-41d2-883f-0016d3cca427": 1,
+            "2101c54f-d1d0-4ab2-a574-cb378aaef5b1": 3,
+            "6fa459ea-ee8a-4ca4-894e-db77e160355e": 2,
+            "f229a5e4-db3e-4714-8128-e0f4fae27e07": 2
+          },
+          "since": 3,
+          "retry": {
+            "me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5/6fa459ea-ee8a-4ca4-894e-db77e160355e/0000000001": {
+              "since": 1796115666000,
+              "tries": 1
+            }
+          }
+        }
+      }
+    },
+    "records": [
+      {
+        "id": "60b0d44a-edcc-4e91-9060-dc0536cd9fd0",
+        "type": "task",
+        "f": {
+          "listId": "ad853bb3-ccd5-44d4-9454-d38d6d2600c7",
+          "title": "Oat milk",
+          "note": "",
+          "important": true,
+          "completedAt": 1796115664000,
+          "myDay": null,
+          "dueDate": null,
+          "order": "V",
+          "createdAt": 1796115600000,
+          "deleted": false
+        },
+        "s": {
+          "listId": "0mx4guqo0-001-deviceaa",
+          "title": "0mx4gw3a0-000-deviceaa",
+          "note": "0mx4guqo0-001-deviceaa",
+          "important": "0mx4gus7k-002-devicebb",
+          "completedAt": "0mx4gw41s-000-devicebb",
+          "myDay": "0mx4guqo0-001-deviceaa",
+          "dueDate": "0mx4guqo0-001-deviceaa",
+          "order": "0mx4guqo0-001-deviceaa",
+          "createdAt": "0mx4guqo0-001-deviceaa",
+          "deleted": "0mx4guqo0-001-deviceaa"
+        }
+      },
+      {
+        "id": "7018650d-7911-4190-985a-57a6aac69d40",
+        "type": "step",
+        "f": {
+          "taskId": "60b0d44a-edcc-4e91-9060-dc0536cd9fd0",
+          "title": "Oat, not dairy",
+          "completed": false,
+          "order": "V",
+          "createdAt": 1796115602000,
+          "deleted": false
+        },
+        "s": {
+          "taskId": "0mx4gus7k-001-devicebb",
+          "title": "0mx4gus7k-001-devicebb",
+          "completed": "0mx4gus7k-001-devicebb",
+          "order": "0mx4gus7k-001-devicebb",
+          "createdAt": "0mx4gus7k-001-devicebb",
+          "deleted": "0mx4gus7k-001-devicebb"
+        }
+      },
+      {
+        "id": "8514c6c0-044c-474f-b97b-385dbfc9c0da",
+        "type": "task",
+        "f": {
+          "listId": "inbox",
+          "title": "Call the bank",
+          "note": "",
+          "important": false,
+          "completedAt": null,
+          "myDay": "2026-12-01",
+          "dueDate": null,
+          "order": "V",
+          "createdAt": 1796115600000,
+          "deleted": false
+        },
+        "s": {
+          "listId": "0mx4guqo0-002-deviceaa",
+          "title": "0mx4guqo0-002-deviceaa",
+          "note": "0mx4guqo0-002-deviceaa",
+          "important": "0mx4guqo0-002-deviceaa",
+          "completedAt": "0mx4guqo0-002-deviceaa",
+          "myDay": "0mx4guqo0-002-deviceaa",
+          "dueDate": "0mx4guqo0-002-deviceaa",
+          "order": "0mx4guqo0-002-deviceaa",
+          "createdAt": "0mx4guqo0-002-deviceaa",
+          "deleted": "0mx4guqo0-002-deviceaa"
+        }
+      },
+      {
+        "id": "a822a4ff-a3ca-4632-a765-941615984fd8",
+        "type": "task",
+        "f": {
+          "listId": "ad853bb3-ccd5-44d4-9454-d38d6d2600c7",
+          "title": "Bread",
+          "note": "",
+          "important": false,
+          "completedAt": null,
+          "myDay": null,
+          "dueDate": null,
+          "order": "V",
+          "createdAt": 1796115664000,
+          "deleted": true
+        },
+        "s": {
+          "listId": "0mx4gw41s-001-devicebb",
+          "title": "0mx4gw41s-001-devicebb",
+          "note": "0mx4gw41s-001-devicebb",
+          "important": "0mx4gw41s-001-devicebb",
+          "completedAt": "0mx4gw41s-001-devicebb",
+          "myDay": "0mx4gw41s-001-devicebb",
+          "dueDate": "0mx4gw41s-001-devicebb",
+          "order": "0mx4gw41s-001-devicebb",
+          "createdAt": "0mx4gw41s-001-devicebb",
+          "deleted": "0mx4gw41s-002-devicebb"
+        }
+      },
+      {
+        "id": "ad853bb3-ccd5-44d4-9454-d38d6d2600c7",
+        "type": "list",
+        "f": {
+          "name": "Groceries",
+          "order": "V",
+          "createdAt": 1796115600000,
+          "deleted": false
+        },
+        "s": {
+          "name": "0mx4guqo0-000-deviceaa",
+          "order": "0mx4guqo0-000-deviceaa",
+          "createdAt": "0mx4guqo0-000-deviceaa",
+          "deleted": "0mx4guqo0-000-deviceaa"
+        }
+      },
+      {
+        "id": "f0000000-0000-4000-8000-000000000001",
+        "type": "task",
+        "f": {
+          "listId": "inbox",
+          "title": "From device c",
+          "order": "V",
+          "createdAt": 1796115665000,
+          "deleted": false
+        },
+        "s": {
+          "listId": "0mj1x2k9a-000-devicecc",
+          "title": "0mj1x2k9a-000-devicecc",
+          "order": "0mj1x2k9a-000-devicecc",
+          "createdAt": "0mj1x2k9a-000-devicecc",
+          "deleted": "0mj1x2k9a-000-devicecc"
+        }
+      },
+      {
+        "id": "f0000000-0000-4000-8000-000000000003",
+        "type": "task",
+        "f": {
+          "listId": "inbox",
+          "title": "From device d",
+          "order": "V",
+          "createdAt": 1796115665000,
+          "deleted": false
+        },
+        "s": {
+          "listId": "0mj1x2k9a-000-devicecc",
+          "title": "0mj1x2k9a-000-devicecc",
+          "order": "0mj1x2k9a-000-devicecc",
+          "createdAt": "0mj1x2k9a-000-devicecc",
+          "deleted": "0mj1x2k9a-000-devicecc"
+        }
+      }
+    ]
+  },
+  "again": {
+    "now": 1796202067000,
+    "result": {
+      "pulled": 0,
+      "pushed": 0,
+      "compacted": false,
+      "warnings": [
+        "Another device is using a newer version of the app. Update this one to receive its changes."
+      ]
+    },
+    "state": {
+      "current": "https://nyc3.digitaloceanspaces.com/my-tasks/me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5",
+      "targets": {
+        "https://nyc3.digitaloceanspaces.com/my-tasks/me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5": {
+          "seq": 0,
+          "cursors": {
+            "1b4e28ba-2fa1-41d2-883f-0016d3cca427": 1,
+            "2101c54f-d1d0-4ab2-a574-cb378aaef5b1": 3,
+            "6fa459ea-ee8a-4ca4-894e-db77e160355e": 2,
+            "f229a5e4-db3e-4714-8128-e0f4fae27e07": 2
+          },
+          "since": 3,
+          "retry": {
+            "me/todo/ef5ffc11abe4b4c4309a9a8f51c46bc5/6fa459ea-ee8a-4ca4-894e-db77e160355e/0000000001": {
+              "since": 1796115666000,
+              "tries": 2
+            }
+          }
+        }
+      }
+    }
+  }
+}

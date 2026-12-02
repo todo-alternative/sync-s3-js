@@ -1,0 +1,324 @@
+{
+  "about": "S3 requests (formats.md section 9). Each case makes one call on a client with configuration `client`, with the clock at `now`. The server answers the requests in turn with `responses` (status and body; a 200 with an empty body once they run out). `requests` is every HTTP request the client sent: method, URL, and the headers it set (the HTTP library adds host), with the body in hex. `result` is what the call returned (a listing as keys and prefixes, bytes in hex) or the error. The AWS documentation examples for signing alone are in test/s3.test.mjs, with the credentials in `awsExampleCredentials`.",
+  "awsExampleCredentials": {
+    "accessKeyId": "AKIAIOSFODNN7EXAMPLE",
+    "secretAccessKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    "region": "us-east-1",
+    "amzDate": "20130524T000000Z"
+  },
+  "cases": [
+    {
+      "about": "put",
+      "client": {
+        "endpoint": "https://nyc3.digitaloceanspaces.com",
+        "region": "nyc3",
+        "bucket": "my-tasks",
+        "accessKeyId": "DO00EXAMPLE",
+        "secretAccessKey": "example/secret+key"
+      },
+      "responses": [],
+      "requests": [
+        {
+          "method": "PUT",
+          "url": "https://nyc3.digitaloceanspaces.com/my-tasks/me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+          "headers": {
+            "x-amz-content-sha256": "561065e0f089bcaf9c747b1589d87edfa2f01dec8a856e833539cfb6879b789a",
+            "x-amz-date": "20261201T123456Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=DO00EXAMPLE/20261201/nyc3/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=f0d4904547794077ad1637ff4d1c9796e793185bb8c02c7dd7d9adfde7c46712"
+          },
+          "body": "544441207365616c6564206279746573"
+        }
+      ],
+      "result": null
+    },
+    {
+      "about": "get",
+      "client": {
+        "endpoint": "https://nyc3.digitaloceanspaces.com",
+        "region": "nyc3",
+        "bucket": "my-tasks",
+        "accessKeyId": "DO00EXAMPLE",
+        "secretAccessKey": "example/secret+key"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "TDA"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://nyc3.digitaloceanspaces.com/my-tasks/me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+          "headers": {
+            "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "x-amz-date": "20261201T123456Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=DO00EXAMPLE/20261201/nyc3/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=e590ede3dfb8671f15b53cb9b3a2559e5ddddb7e62edca8d3a9036a7b3ceffea"
+          }
+        }
+      ],
+      "result": {
+        "bytes": "544441"
+      }
+    },
+    {
+      "about": "get, not there",
+      "client": {
+        "endpoint": "https://nyc3.digitaloceanspaces.com",
+        "region": "nyc3",
+        "bucket": "my-tasks",
+        "accessKeyId": "DO00EXAMPLE",
+        "secretAccessKey": "example/secret+key"
+      },
+      "responses": [
+        {
+          "status": 404,
+          "body": "<Error><Code>NoSuchKey</Code></Error>"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://nyc3.digitaloceanspaces.com/my-tasks/me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+          "headers": {
+            "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "x-amz-date": "20261201T123456Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=DO00EXAMPLE/20261201/nyc3/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=e590ede3dfb8671f15b53cb9b3a2559e5ddddb7e62edca8d3a9036a7b3ceffea"
+          }
+        }
+      ],
+      "result": null
+    },
+    {
+      "about": "delete",
+      "client": {
+        "endpoint": "https://nyc3.digitaloceanspaces.com",
+        "region": "nyc3",
+        "bucket": "my-tasks",
+        "accessKeyId": "DO00EXAMPLE",
+        "secretAccessKey": "example/secret+key"
+      },
+      "responses": [
+        {
+          "status": 204,
+          "body": ""
+        }
+      ],
+      "requests": [
+        {
+          "method": "DELETE",
+          "url": "https://nyc3.digitaloceanspaces.com/my-tasks/me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+          "headers": {
+            "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "x-amz-date": "20261201T123456Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=DO00EXAMPLE/20261201/nyc3/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=8a9b3466a2ac1ec4ba2b92730d3d938151dfa532fe3db529dd361781122042e7"
+          }
+        }
+      ],
+      "result": null
+    },
+    {
+      "about": "delete, not there (success)",
+      "client": {
+        "endpoint": "https://nyc3.digitaloceanspaces.com",
+        "region": "nyc3",
+        "bucket": "my-tasks",
+        "accessKeyId": "DO00EXAMPLE",
+        "secretAccessKey": "example/secret+key"
+      },
+      "responses": [
+        {
+          "status": 404,
+          "body": ""
+        }
+      ],
+      "requests": [
+        {
+          "method": "DELETE",
+          "url": "https://nyc3.digitaloceanspaces.com/my-tasks/me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+          "headers": {
+            "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "x-amz-date": "20261201T123456Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=DO00EXAMPLE/20261201/nyc3/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=8a9b3466a2ac1ec4ba2b92730d3d938151dfa532fe3db529dd361781122042e7"
+          }
+        }
+      ],
+      "result": null
+    },
+    {
+      "about": "list the device folders",
+      "client": {
+        "endpoint": "https://nyc3.digitaloceanspaces.com",
+        "region": "nyc3",
+        "bucket": "my-tasks",
+        "accessKeyId": "DO00EXAMPLE",
+        "secretAccessKey": "example/secret+key"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult><Name>my-tasks</Name><CommonPrefixes><Prefix>me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/</Prefix></CommonPrefixes><IsTruncated>false</IsTruncated></ListBucketResult>"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://nyc3.digitaloceanspaces.com/my-tasks/?list-type=2&prefix=me%2Ftodo%2F5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c%2F&delimiter=%2F",
+          "headers": {
+            "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "x-amz-date": "20261201T123456Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=DO00EXAMPLE/20261201/nyc3/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=a3489e9082a628210d832506950973cd30a6b8f666e831ab29d8c8b1745a06e9"
+          }
+        }
+      ],
+      "result": {
+        "keys": [],
+        "prefixes": [
+          "me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/"
+        ]
+      }
+    },
+    {
+      "about": "list one device after its cursor, across two pages",
+      "client": {
+        "endpoint": "https://nyc3.digitaloceanspaces.com",
+        "region": "nyc3",
+        "bucket": "my-tasks",
+        "accessKeyId": "DO00EXAMPLE",
+        "secretAccessKey": "example/secret+key"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult><Name>my-tasks</Name><Contents><Key>v/d/0000000008</Key><Size>1</Size></Contents><IsTruncated>true</IsTruncated><NextContinuationToken>token+/=&amp;&lt;x&gt;</NextContinuationToken></ListBucketResult>"
+        },
+        {
+          "status": 200,
+          "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult><Name>my-tasks</Name><Contents><Key>v/d/0000000009</Key><Size>1</Size></Contents><IsTruncated>false</IsTruncated></ListBucketResult>"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://nyc3.digitaloceanspaces.com/my-tasks/?list-type=2&prefix=v%2Fd%2F&start-after=v%2Fd%2F0000000007",
+          "headers": {
+            "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "x-amz-date": "20261201T123456Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=DO00EXAMPLE/20261201/nyc3/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=9a361155b377d8921b45083184cea2c09e64531132bf5c2333e254d097d7e75e"
+          }
+        },
+        {
+          "method": "GET",
+          "url": "https://nyc3.digitaloceanspaces.com/my-tasks/?list-type=2&prefix=v%2Fd%2F&continuation-token=token%2B%2F%3D%26%3Cx%3E",
+          "headers": {
+            "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "x-amz-date": "20261201T123456Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=DO00EXAMPLE/20261201/nyc3/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=842021c5bae6aae1813185998b49bef43c1ea22e1ec7b8218efef0ec379dc0c1"
+          }
+        }
+      ],
+      "result": {
+        "keys": [
+          "v/d/0000000008",
+          "v/d/0000000009"
+        ],
+        "prefixes": []
+      }
+    },
+    {
+      "about": "an error from the storage",
+      "client": {
+        "endpoint": "https://nyc3.digitaloceanspaces.com",
+        "region": "nyc3",
+        "bucket": "my-tasks",
+        "accessKeyId": "DO00EXAMPLE",
+        "secretAccessKey": "example/secret+key"
+      },
+      "responses": [
+        {
+          "status": 403,
+          "body": "<?xml version=\"1.0\"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://nyc3.digitaloceanspaces.com/my-tasks/me/todo/5e1a4f3c9d2b7a6e8f0c1d2e3f4a5b6c/0f8fad5b-d9cb-469f-a165-70867728950e/0000000001",
+          "headers": {
+            "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "x-amz-date": "20261201T123456Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=DO00EXAMPLE/20261201/nyc3/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=e590ede3dfb8671f15b53cb9b3a2559e5ddddb7e62edca8d3a9036a7b3ceffea"
+          }
+        }
+      ],
+      "result": {
+        "error": "S3Error",
+        "status": 403,
+        "code": "AccessDenied"
+      }
+    },
+    {
+      "about": "virtual-hosted addressing",
+      "client": {
+        "endpoint": "https://nyc3.digitaloceanspaces.com",
+        "region": "nyc3",
+        "bucket": "my-tasks",
+        "accessKeyId": "DO00EXAMPLE",
+        "secretAccessKey": "example/secret+key",
+        "addressing": "virtual"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": ""
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://my-tasks.nyc3.digitaloceanspaces.com/a%20b/%C3%BC%2B%25.txt",
+          "headers": {
+            "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "x-amz-date": "20261201T123456Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=DO00EXAMPLE/20261201/nyc3/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=37ebf4ac55d4d0cf006bbdc8e2b40fdbceb752ec9a096574b0d5213bb20ad7c7"
+          }
+        }
+      ],
+      "result": {
+        "bytes": ""
+      }
+    },
+    {
+      "about": "path addressing on a local server with a port",
+      "client": {
+        "endpoint": "http://localhost:9000",
+        "region": "us-east-1",
+        "bucket": "my-tasks",
+        "accessKeyId": "DO00EXAMPLE",
+        "secretAccessKey": "example/secret+key"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult><Name>my-tasks</Name><IsTruncated>false</IsTruncated></ListBucketResult>"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "http://localhost:9000/my-tasks/?list-type=2&prefix=a%20b%2F%C3%BC%2B%25~",
+          "headers": {
+            "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "x-amz-date": "20261201T123456Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=DO00EXAMPLE/20261201/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=9a104c92282f02f9eb60e0d349804906c7bcb878a26a0ba8bbb763ccd0e866ac"
+          }
+        }
+      ],
+      "result": {
+        "keys": [],
+        "prefixes": []
+      }
+    }
+  ],
+  "now": 1796128496000
+}

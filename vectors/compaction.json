@@ -1,0 +1,136 @@
+{
+  "about": "Compaction (formats.md section 8.5). Starting from `before` (key and bytes in hex), a new device with id `deviceId` and a compaction threshold of 2 runs one round at time `now`. Afterwards the bucket holds exactly the keys in `after`; for the compaction object it wrote, the batch inside is given (records sorted by id: a port may write them in any order). The random nonce differs, so compare what is inside, not the bytes.",
+  "config": {
+    "endpoint": "http://localhost:9000",
+    "bucket": "tasks",
+    "accessKeyId": "a",
+    "secretAccessKey": "s",
+    "secret": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA"
+  },
+  "before": [
+    {
+      "key": "77315e7aa05c9b7d2dc0a6f9935d9f0c/d7c65922-2a4d-4d86-9457-305f87fcba90/0000000001",
+      "bytes": "5444410112f86efb7f268000c0b29f253f1e11f594c7030e5fae37f86e44c007d31df71b9085fb302d812fc4ae333a689676ba23e475b6d9f0186ecf6acdcad54e5280a44f7c9139ac35d67628f650cfb6582215883a41034df378a8b422d587c66a6541e24d651e95e3c0a15af89e4f40a200eb0674de2102b7bd335f46a3efe74ca732858c9abe3368910e9164c8ceb8bcc313b0764794f3b4197f9e2f6058c8bb02aa78ed8d41210c9f3769cdb31a213d9e4852ddb3188aaaf6737e60e1ff08b1cccef45c06e0b1ebced5033bd81069d217f218b94b4b2edea0a31a55434957001d5fe1a51f1765d4d3999dc82b51a662d697b4921623ab804600089fb81ab1dc2599372b96dc9c68c10761b74b3a1f96fe2b648b414d00a9256c20540f983a3fbe34f96b5fc13e7d3f703b52b2c5e2c6c2fff37fc24cbee092c81e5b9a32cb55a87ce5a49e07"
+    },
+    {
+      "key": "77315e7aa05c9b7d2dc0a6f9935d9f0c/d7c65922-2a4d-4d86-9457-305f87fcba90/0000000002",
+      "bytes": "544441011576c0a23d86fc528f2bd5ccac8e461067143d6d033f02bb4ecfd0ce200c4dd5977be20d7c2d410fc7d10959922ece78430b56163441da5571bac53d93a25d15353bdffed3a809833ac904f360a47cc133d0c5dd7897b45095e5d8a97f640848d43abf6a4dd324fc0456b4d00f87da42d4db4f550660ab12328b10620d06956e71e6297ff8434f527c2b45a06fbf69f010cbb2cc9f35bd9589127540e30d10c520874a2da9e4fdab2ef2b28933a331dc671555dcae389a098738f3353782f40f6fcdcb92468fd60fa6875731a42a0870402d4c9bb67a212762df007dfe1ac999f0662aaa6629a5d56a7f8aeb71d06ef23747b82e5ff0ea172f79714c6a9fd9e5c733bb3e3e4967fcb73fa2e69829def4ba0977991cbaa9335e73ee1f77baf4c01cb22dbd4cf8421b1ba7bcb2725cc99819bd29616f982ad20d51965e8ea954e6b0d7424662fe8323a02a1e46adb08942a071c7053d7867c36e6ec2bf83d49afcc5e87183e263faf36b55d5a3773383efe3d360e04ab4719ba0e8153af147233d1e454e71034d5d482bbec0bc792358c55524df8efc27fbeefbf32bbae9c36f4b123741ecc5503381cd20726028ace70d5cf5ccf5e0765b11eab2b8e6eb97b8b40da13db9b32c623e6ff5148f97be974106533bf549b888a0bca8c96762823ad6bda08f5ddda89e592d7c7bba603b82a14ac03fcca8f92f704c977b04fe43d7d4ae6f58941bc02d2881c8189edc59ae4753c830805b1ec4b99242c4a2f5381da4631c330b4c8dca9a2faa83c12d59fbe869e946a7316b22bd9bad7d7f4071e54b2cda447dcd4769fa117a0b618cc9f1b6e41cd8df7fe9a452b80d3a17dbe60df00f4ccbd6f10bf9742c9b7ebf037d1ab6ff87723def39282f395e92bab921b91af595d41a472451fe0eb3b4b46c496cd60944e9ea78"
+    },
+    {
+      "key": "77315e7aa05c9b7d2dc0a6f9935d9f0c/fffa1ef2-22f9-4004-8eef-48cb4698c166/0000000001",
+      "bytes": "54444101d88c0c43295f800a105fcebc11efa6a6f13ff4a9d5c1089cd3db6e1c466f41917314b3210b927b51a0b5a1cc8044e8e5311c4972236a5e8a96848a10370c8bc1f2c23d4db7a806808c955b0402e23be8ff524d55b0b9634b293d43e2e0d5625c3a952716caf8669def3f24d5d71b39547fe341f7769d63420a3ade5b7db649494f30369120cfe26db8c32f5de837d613f07067fe6b2167aadd5826f2fad865296b3780c6db11f2a7bece281ff6d863bb6a2c47ce9289d77ae9c817bf0b2e74b0b553b1feca1c263627f1d24a294fdc2287d27c4a0796fb56ac268c1b7ac2bada5ec1ffb7ef26c5dea73dfa6b0f06dd3290ecc1a65a01bdd686fc426c91ac6359978c184c680d838e743a58bd0c33b1dcbe433d75c6b4bef005b48e0a339ae89932de9703204c6465f1c65cbf6c1df10b51799af467a9e71084af2fb62240c4785dc9bd90b5b0e7c07c9e8de94b417c397d004dc0a14e6e728cda49359d221b1676cd0b0618762a4dbc9475b624753566bbf75a41d495d68ef207cc7da236deb43e999ba819ca72773f94b5c51b939096c48c6574f1632eae4e533ec3b907137191831dc6591eb74039102cfa74c224143f50628c5f332d55c274f61c4118aa4f4430bd0f5a9d364a716bd19179bbf3561d4a15da2ae5d23135f1756a963f74273c55acd75f3ad83f3c178322c1502a0332c7f643e1d31626884c2cb78b6dcdc87f204a30eb08f50d48f872892aefae3baa5e94912fdb5f21b9b3a1dbc1fa08107ac845e5403ddb37dd1c8d4b929ab2b96c6bd43d59eadf2cc6117b68b77b012dd9e31aac3b538fa681464f4edf00a80634392d26ac45a37ed93847f7a1b76825aff58d58247285fcf4601d3b6a96dfafeeb7a9b5efd4a5"
+    },
+    {
+      "key": "77315e7aa05c9b7d2dc0a6f9935d9f0c/fffa1ef2-22f9-4004-8eef-48cb4698c166/0000000002",
+      "bytes": "54444101d6839ebce0d09bce12c53dff7f1be397357cb08be14e19453e506e169ba83878044bb2321fc1ae1d7005fe6f64651e9c710b7c25cc54f0e49e632a3e24c2aa05d50c54a4b4481061266a82935b064c1f2c534176bda39449f2d99aacf61c871bb43b38dd8c34f89ef69b11a40fae1cf2937c9ea5b391de6cb7dfcdfc3e4bc823c6e2c45e5e88737a6aa44a535ddacfc0975fd76409b502cfcfcfa37f9e8c4352bbe60040ec66efb50b3d3ab80ace90a236a06c79868baad9c95253dff9e48a39bb30ac83d2633e2f92d818bae078b29018926c5ad1d0f99965ac50affff008965087f4e84b6a053cce3e08542e0fd00aaec6ed95dc19735d0bc34b522022f9dda58170cc3033ab23f3a7e239232ec76448146879a9d7ac989e1f15685108289389b973918e76f523e0ffe903323c95ca9bf9421e01d97a9d0260183e1a688981d980c3959e59"
+    }
+  ],
+  "deviceId": "bbd8e1b3-98b3-4fe4-b7ab-4b2f55e1f338",
+  "now": 1796202006000,
+  "result": {
+    "pulled": 4,
+    "pushed": 0,
+    "compacted": true,
+    "warnings": []
+  },
+  "after": [
+    {
+      "key": "77315e7aa05c9b7d2dc0a6f9935d9f0c/bbd8e1b3-98b3-4fe4-b7ab-4b2f55e1f338/0000000001",
+      "contents": {
+        "v": 1,
+        "records": [
+          {
+            "id": "170e053c-aa14-4580-a5b6-fe102893a0c1",
+            "type": "task",
+            "f": {
+              "listId": "inbox",
+              "title": "Dentist",
+              "note": "",
+              "important": false,
+              "completedAt": null,
+              "myDay": null,
+              "dueDate": null,
+              "order": "V",
+              "createdAt": 1796202002000,
+              "deleted": false
+            },
+            "s": {
+              "listId": "0mx5wamvk-000-devicebb",
+              "title": "0mx5wamvk-000-devicebb",
+              "note": "0mx5wamvk-000-devicebb",
+              "important": "0mx5wamvk-000-devicebb",
+              "completedAt": "0mx5wamvk-000-devicebb",
+              "myDay": "0mx5wamvk-000-devicebb",
+              "dueDate": "0mx5wamvk-000-devicebb",
+              "order": "0mx5wamvk-000-devicebb",
+              "createdAt": "0mx5wamvk-000-devicebb",
+              "deleted": "0mx5wamvk-000-devicebb"
+            }
+          },
+          {
+            "id": "483a89a6-cfe5-4bce-b604-5ffe0e1bed8f",
+            "type": "task",
+            "f": {
+              "listId": "b33ffc63-37fe-4884-a8fa-0eb7d84ea40e",
+              "title": "Report",
+              "note": "",
+              "important": false,
+              "completedAt": null,
+              "myDay": null,
+              "dueDate": null,
+              "order": "V",
+              "createdAt": 1796202001000,
+              "deleted": false
+            },
+            "s": {
+              "listId": "0mx5wam3s-001-deviceaa",
+              "title": "0mx5wam3s-001-deviceaa",
+              "note": "0mx5wam3s-001-deviceaa",
+              "important": "0mx5wam3s-001-deviceaa",
+              "completedAt": "0mx5wam3s-001-deviceaa",
+              "myDay": "0mx5wam3s-001-deviceaa",
+              "dueDate": "0mx5wam3s-001-deviceaa",
+              "order": "0mx5wam3s-001-deviceaa",
+              "createdAt": "0mx5wam3s-001-deviceaa",
+              "deleted": "0mx5wam3s-001-deviceaa"
+            }
+          },
+          {
+            "id": "b33ffc63-37fe-4884-a8fa-0eb7d84ea40e",
+            "type": "list",
+            "f": {
+              "name": "Office",
+              "order": "V",
+              "createdAt": 1796202000000,
+              "deleted": false
+            },
+            "s": {
+              "name": "0mx5waof4-000-devicebb",
+              "order": "0mx5walc0-000-deviceaa",
+              "createdAt": "0mx5walc0-000-deviceaa",
+              "deleted": "0mx5walc0-000-deviceaa"
+            }
+          }
+        ],
+        "covers": {
+          "d7c65922-2a4d-4d86-9457-305f87fcba90": 2,
+          "fffa1ef2-22f9-4004-8eef-48cb4698c166": 2
+        }
+      }
+    }
+  ],
+  "state": {
+    "current": "http://localhost:9000/tasks/77315e7aa05c9b7d2dc0a6f9935d9f0c",
+    "targets": {
+      "http://localhost:9000/tasks/77315e7aa05c9b7d2dc0a6f9935d9f0c": {
+        "seq": 1,
+        "cursors": {
+          "d7c65922-2a4d-4d86-9457-305f87fcba90": 2,
+          "fffa1ef2-22f9-4004-8eef-48cb4698c166": 2
+        },
+        "since": 0,
+        "retry": {}
+      }
+    }
+  }
+}
