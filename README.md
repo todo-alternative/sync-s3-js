@@ -144,11 +144,18 @@ to use it:
 | `s3-requests.json` | The exact HTTP requests, signatures included, for each storage operation, and how responses are read. |
 | `bucket.json` | A bucket as real devices left it (including a compaction, an object from a newer version, a damaged object and things to ignore), and the records and sync state a new device must end up with. |
 | `compaction.json` | A new device compacting: which objects remain, and what its compaction object holds. |
+| `devices.json` | Device keys and the recovery key: signatures, wrapped secrets, epoch records, device entries and which devices they admit, setup codes and recovery kits, and what a device makes of the records it finds. |
 
 `store-js` has the vectors for records, stamps, ordering and the task model.
 The rules behind both sets are written out in the overview repository's
 [formats](../overview/docs/formats.md).
 
-`test/vectors.test.mjs` fails if the files no longer match the code. If a
+`devices.json` is different from the rest: signatures and key pairs are
+random, so it cannot be generated the same twice. It was made once by
+`tools/make-device-vectors.mjs`, holds the keys it used, and says what must
+be read from each case; `test/device-vectors.test.mjs` checks that this code
+still reads it so. Make it anew only when one of those formats changes.
+
+`test/vectors.test.mjs` fails if the other files no longer match the code. If a
 change is meant to alter them, regenerate them, and treat it as a change to
 the shared format: the ports must follow.
