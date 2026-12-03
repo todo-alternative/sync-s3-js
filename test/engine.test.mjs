@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MemoryObjectStore, createSync, generateSecret, signRequest, deriveKeys, seal } from '../src/index.js';
+import { MemoryObjectStore, generateSecret, signRequest, deriveKeys, seal } from '../src/index.js';
 import { utf8 } from '../src/bytes.js';
 import { INBOX } from './vendor/store-js/index.js';
 import { startFakeS3 } from '../tools/fake-s3.mjs';
-import { baseConfig, makeDevice, contents, settle, rng } from './helpers.mjs';
+import { baseConfig, createEngine, makeDevice, contents, settle, rng } from './helpers.mjs';
 
 const titles = (device, view = INBOX) => device.store.tasksIn(view).open.map((t) => t.title).sort();
 const puts = (objects) => [...objects.objects.keys()];
@@ -294,7 +294,7 @@ test('pointing a device at different storage sends everything there', async () =
   await a.sync();
 
   const moved = { ...config, bucket: 'new-bucket' };
-  const engine = await createSync({ replica: a.store.replica, config: moved, objects: second });
+  const engine = await createEngine({ replica: a.store.replica, config: moved, objects: second });
   a.store.addTask({ title: 'Added after the move' });
   assert.equal((await engine.sync()).pushed, 2);
   const b = await makeDevice({ objects: second, config: moved });

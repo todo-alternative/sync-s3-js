@@ -27,7 +27,8 @@
 // operations (the in-memory backend completes them at once).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MemoryObjectStore, createSync, generateSecret } from '../src/index.js';
+import { MemoryObjectStore, generateSecret } from '../src/index.js';
+import { createEngine } from './helpers.mjs';
 import { TodoStore, MemoryBackend, INBOX, mergeRecord } from './vendor/store-js/index.js';
 import { rng } from './helpers.mjs';
 
@@ -86,7 +87,7 @@ async function simulate(seed, { steps = 1200 } = {}) {
   async function openTab(device) {
     const tab = { device, pending: null, round: null };
     tab.store = await TodoStore.open({ backend: device.backend, now: () => wallClock + device.offset + device.ticks++ });
-    tab.engine = await createSync({ replica: tab.store.replica, config, objects: facade(tab), compactAfter: device.compactAfter });
+    tab.engine = await createEngine({ replica: tab.store.replica, config, objects: facade(tab), compactAfter: device.compactAfter });
     // The oracle hears of every edit directly.
     tab.store.subscribe(({ ids, origin }) => {
       if (origin !== 'local') return;

@@ -48,10 +48,10 @@ Object.defineProperty(globalThis, 'crypto', {
 
 const { utf8, fromUtf8, hex, toBase64Url, fromBase64Url } = await import('../src/bytes.js');
 const { isSecret, deriveKeys, seal, open, SealError } = await import('../src/crypto.js');
-const { normalizeConfig, encodeSetupCode, decodeSetupCode } = await import('../src/config.js');
+const { normalizeStorage } = await import('../src/config.js');
 const { S3Client } = await import('../src/s3.js');
 const { MemoryObjectStore } = await import('../src/memory-store.js');
-const { createSync } = await import('../src/index.js');
+const { createEngine } = await import('../test/helpers.mjs');
 const { TodoStore } = await import('../test/vendor/store-js/todo.js');
 const { MemoryBackend } = await import('../test/vendor/store-js/backends/memory.js');
 
@@ -164,15 +164,15 @@ async function cryptoVectors() {
   };
 }
 
-// ------------------------------------------------------------ configuration and setup codes
+// ------------------------------------------------------------ storage configuration
 
-function setupVectors() {
-  const ok = { endpoint: 'https://nyc3.digitaloceanspaces.com', region: 'nyc3', bucket: 'my-tasks', prefix: '', accessKeyId: 'DO00EXAMPLE', secretAccessKey: 'example/secret+key', addressing: 'path', secret: SECRET_A };
+function storageVectors() {
+  const ok = { endpoint: 'https://nyc3.digitaloceanspaces.com', region: 'nyc3', bucket: 'my-tasks', prefix: '', accessKeyId: 'DO00EXAMPLE', secretAccessKey: 'example/secret+key', addressing: 'path' };
   const inputs = [
     ['complete and tidy already', ok],
     ['spaces, a trailing slash, a path, upper case host, default port, folder slashes', { ...ok, endpoint: '  HTTPS://NYC3.DigitalOceanSpaces.com:443/some/path?q=1 ', region: ' nyc3 ', bucket: ' my-tasks ', prefix: ' /me/todo/ ', accessKeyId: ' DO00EXAMPLE ', secretAccessKey: ' example/secret+key ' }],
     ['http with a port, no region, virtual addressing', { ...ok, endpoint: 'http://localhost:9000', region: '', addressing: 'virtual' }],
-    ['region missing altogether; unknown addressing; extra fields', { endpoint: ok.endpoint, bucket: 'b-1.x_y', accessKeyId: 'a', secretAccessKey: 's', addressing: 'Virtual', secret: SECRET_A, extra: 'ignored' }],
+    ['region missing altogether; unknown addressing; extra fields', { endpoint: ok.endpoint, bucket: 'b-1.x_y', accessKeyId: 'a', secretAccessKey: 's', addressing: 'Virtual', extra: 'ignored' }],
     ['an http URL with the default port', { ...ok, endpoint: 'http://example.com:80' }],
     ['an IP address', { ...ok, endpoint: 'https://192.168.1.10:9000/' }],
     ['not a URL', { ...ok, endpoint: 'nyc3.digitaloceanspaces.com' }],
@@ -188,45 +188,17 @@ function setupVectors() {
     ['folder that is only slashes', { ...ok, prefix: '///' }],
     ['no access key', { ...ok, accessKeyId: '  ' }],
     ['no secret key', { ...ok, secretAccessKey: undefined }],
-    ['secret damaged', { ...ok, secret: SECRET_A.slice(1) }],
-    ['secret with a space (secrets are not trimmed)', { ...ok, secret: ` ${SECRET_A}` }],
     ['nothing', {}],
   ];
   const normalize = inputs.map(([about, input]) => {
     let output = null;
-    const error = message(() => { output = normalizeConfig(input); });
+    const error = message(() => { output = normalizeStorage(input); });
     return error ? { about, input, error } : { about, input, output };
   });
 
-  const encode = [ok, { ...ok, prefix: 'me/todo', addressing: 'virtual', region: 'us-east-1' }, inputs[1][1]]
-    .map((config) => ({ config, code: encodeSetupCode(config) }));
-
-  const code = encode[1].code;
-  const wrapped = `  ${code.slice(0, 30)}\n${code.slice(30, 70)}\r\n  ${code.slice(70)}\t`;
-  const reordered = `todo-alternative-sync-1.${toBase64Url(utf8(JSON.stringify({ secret: SECRET_A, bucket: 'my-tasks', endpoint: 'https://Example.com/', accessKeyId: 'a', secretAccessKey: 's' })))}`;
-  const codes = [
-    ['as made', code],
-    ['wrapped and indented when pasted', wrapped],
-    ['keys in another order, and needing normalising', reordered],
-    ['from a newer version', code.replace('-sync-1.', '-sync-2.')],
-    ['from a much newer version', code.replace('-sync-1.', '-sync-12.')],
-    ['not a setup code', 'hello'],
-    ['empty', ''],
-    ['cut short', code.slice(0, 60)],
-    ['not base64url', `todo-alternative-sync-1.${code.slice(24, 60)}!!`],
-    ['not JSON', `todo-alternative-sync-1.${toBase64Url(utf8('not json'))}`],
-    ['JSON, but the secret is missing', `todo-alternative-sync-1.${toBase64Url(utf8(JSON.stringify({ ...ok, secret: undefined })))}`],
-  ];
-  const decode = codes.map(([about, text]) => {
-    let config = null;
-    const error = message(() => { config = decodeSetupCode(text); });
-    return error ? { about, code: text, error } : { about, code: text, config };
-  });
   return {
-    about: 'Sync configuration and setup codes (formats.md section 7). `normalize`: the configuration given `input`, or the error message for the user (ports may word messages differently, but must fail for the same inputs). `encode`: the setup code for a configuration. `decode`: the configuration in a setup code, or why not.',
+    about: 'Storage configuration (formats.md section 7): the configuration given `input`, or the error message for the user (ports may word messages differently, but must fail for the same inputs).',
     normalize,
-    encode,
-    decode,
   };
 }
 
@@ -313,7 +285,7 @@ async function bucketVectors() {
   const device = async (config, options = {}) => {
     const store = await TodoStore.open({ backend: new MemoryBackend(), now });
     store.replica.clock.nodeId = options.node;
-    const engine = await createSync({ replica: store.replica, config, objects, now, ...options.sync });
+    const engine = await createEngine({ replica: store.replica, config, objects, now, ...options.sync });
     return { store, engine, sync: async () => { t += 1000; return engine.sync(); } };
   };
   const config = { endpoint: 'https://nyc3.digitaloceanspaces.com', region: 'nyc3', bucket: 'my-tasks', prefix: 'me/todo', accessKeyId: 'a', secretAccessKey: 's', secret: SECRET_A };
@@ -394,7 +366,7 @@ async function bucketVectors() {
   const again = { now: t + 1000, result: await reader.sync(), state: structuredClone(await reader.store.replica.getMeta('sync.state')) };
 
   return {
-    about: 'A bucket as real devices left it, and what a new device makes of it (formats.md section 8). `config` is the sync configuration. `bucket` is every object in it: `key`, the bytes in hex, and for those that open, the batch inside (for reading only). `pull`: a device with no data and device id `deviceId` runs one round of sync at time `now` (ms): `result` (pulled = records changed here, pushed = records sent; warnings may be worded differently), `state` (the sync state it saves, formats.md 8.3; `current` and `targets` keys are the target string) and `records` (all its records afterwards, sorted by id) must match. `again`: the same device runs another round at `now`, a day later.',
+    about: 'A bucket as real devices left it, and what a new device makes of it (formats.md section 8). `config` is the storage configuration (section 7) with `secret`, the secret of the vault. `bucket` is every object in it: `key`, the bytes in hex, and for those that open, the batch inside (for reading only). `pull`: a device with no data and device id `deviceId` runs one round of sync at time `now` (ms): `result` (pulled = records changed here, pushed = records sent; warnings may be worded differently), `state` (the sync state it saves, formats.md 8.3; `current` and `targets` keys are the target string) and `records` (all its records afterwards, sorted by id) must match. `again`: the same device runs another round at `now`, a day later.',
     config,
     vaultId,
     bucket,
@@ -414,7 +386,7 @@ async function compactionVectors() {
   const device = async (node, compactAfter) => {
     const store = await TodoStore.open({ backend: new MemoryBackend(), now });
     store.replica.clock.nodeId = node;
-    const engine = await createSync({ replica: store.replica, config, objects, now, compactAfter });
+    const engine = await createEngine({ replica: store.replica, config, objects, now, compactAfter });
     return { store, engine, sync: async () => { t += 1000; return engine.sync(); } };
   };
   const a = await device('deviceaa', 1000);
@@ -458,7 +430,7 @@ export async function makeVectors() {
   forced = null;
   return {
     'crypto.json': await cryptoVectors(),
-    'setup-codes.json': setupVectors(),
+    'storage.json': storageVectors(),
     's3-requests.json': await s3Vectors(),
     'bucket.json': await bucketVectors(),
     'compaction.json': await compactionVectors(),
