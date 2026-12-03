@@ -12,14 +12,12 @@
 //
 // A RECOVERY KIT is the storage and the recovery key. The user keeps it, and
 // no device does. Whoever holds it can read and take over everything.
-//
-// The older kind of configuration, with one secret for good, and its setup
-// code (encodeSetupCode) are still here until the apps have moved over.
 
 import { utf8, fromUtf8, toBase64Url, fromBase64Url } from './bytes.js';
 import { isSecret } from './crypto.js';
 
-const CODE_PREFIX = 'todo-alternative-sync-1.';
+// Setup codes from before devices had keys of their own. They are refused.
+const OLD_PREFIX = 'todo-alternative-sync-1.';
 const SETUP_PREFIX = 'todo-alternative-sync-2.';
 const KIT_PREFIX = 'todo-alternative-recovery-1.';
 
@@ -55,13 +53,6 @@ export function normalizeStorage(input) {
   };
 }
 
-// The older kind: the storage and one secret.
-export function normalizeConfig(input) {
-  const storage = normalizeStorage(input);
-  if (!isSecret(input.secret)) throw new Error('The encryption secret is missing or damaged');
-  return { ...storage, secret: input.secret };
-}
-
 const text = (v) => (typeof v === 'string' && v ? v : null);
 
 // Text of the form <prefix><base64url of JSON> -> the JSON's value.
@@ -90,7 +81,7 @@ export function encodeSetup({ storage, setup }) {
 export function decodeSetup(input) {
   const code = clean(input).replace(/\s+/g, '');
   if (code.startsWith(KIT_PREFIX)) throw new Error('That is a recovery kit, not a setup code. Use it under "Recover" instead.');
-  if (code.startsWith(CODE_PREFIX)) throw new Error('This setup code was made by an older version of the app, which this one cannot sync with. Update that device and set sync up again.');
+  if (code.startsWith(OLD_PREFIX)) throw new Error('This setup code was made by an older version of the app, which this one cannot sync with. Update that device and set sync up again.');
   if (!code.startsWith(SETUP_PREFIX)) {
     throw new Error(/^todo-alternative-sync-\d+\./.test(code)
       ? 'This setup code was made by a newer version of the app. Update this device first.'
@@ -126,25 +117,4 @@ export function decodeRecoveryKit(input) {
   const recovery = { signingKey: text(r.signingKey), publicKey: text(r.publicKey), unlock: text(r.unlock) };
   if (Object.values(recovery).includes(null)) throw new Error('The code is incomplete or damaged');
   return { storage: normalizeStorage(c.storage), recovery };
-}
-
-export function encodeSetupCode(config) {
-  return CODE_PREFIX + toBase64Url(utf8(JSON.stringify(normalizeConfig(config))));
-}
-
-// Throws an Error with a message for the user if the text is not a setup code.
-export function decodeSetupCode(text) {
-  const code = clean(text).replace(/\s+/g, '');
-  if (!code.startsWith(CODE_PREFIX)) {
-    throw new Error(/^todo-alternative-sync-\d+\./.test(code)
-      ? 'This setup code was made by a newer version of the app. Update this device first.'
-      : 'That is not a setup code');
-  }
-  let config;
-  try {
-    config = JSON.parse(fromUtf8(fromBase64Url(code.slice(CODE_PREFIX.length))));
-  } catch {
-    throw new Error('The setup code is incomplete or damaged');
-  }
-  return normalizeConfig(config);
 }

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MemoryObjectStore, S3Error, MembershipError, createDeviceSync, decodeSetup, decodeRecoveryKit, encodeSetupCode, generateSecret, deriveKeys,
+  MemoryObjectStore, S3Error, MembershipError, createDeviceSync, decodeSetup, decodeRecoveryKit, generateSecret, deriveKeys,
 } from '../src/index.js';
 import { utf8, toBase64Url } from '../src/bytes.js';
 import { TodoStore, MemoryBackend, INBOX } from './vendor/store-js/index.js';
@@ -73,7 +73,7 @@ test('a setup code carries the storage and an invitation to another device', asy
   assert.throws(() => decodeSetup(code.slice(0, -7)), /incomplete or damaged/);
   assert.throws(() => decodeSetup(code.replace('sync-2.', 'sync-3.')), /newer version/);
   assert.throws(() => decodeSetup(kit), /recovery kit, not a setup code/);
-  const old = encodeSetupCode({ ...STORAGE, secret: generateSecret() });
+  const old = `todo-alternative-sync-1.${toBase64Url(utf8(JSON.stringify({ ...STORAGE, secret: generateSecret() })))}`;
   assert.throws(() => decodeSetup(old), /older version/);
   const without = (field) => `todo-alternative-sync-2.${toBase64Url(utf8(JSON.stringify({ storage, ...setup, [field]: undefined })))}`;
   for (const field of ['recoveryPublicKey', 'epoch', 'secret', 'invite']) assert.throws(() => decodeSetup(without(field)), /incomplete or damaged/, field);

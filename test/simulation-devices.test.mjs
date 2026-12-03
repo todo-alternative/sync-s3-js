@@ -56,12 +56,12 @@
 // the file with plain `node`, not `node --test`, to see it).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MemoryObjectStore, S3Error, MembershipError, createDeviceSync, createSync, decodeSetup, deriveKeys, seal, open } from '../src/index.js';
+import { MemoryObjectStore, S3Error, MembershipError, createDeviceSync, decodeSetup, deriveKeys, seal, open } from '../src/index.js';
 import { makeInvite, makeDeviceEntry, readEpochRecord, entryName } from '../src/epochs.js';
 import { fromBase64Url, toBase64Url, utf8, fromUtf8 } from '../src/bytes.js';
 import { sign, generateSigningKey } from '../src/keys.js';
 import { TodoStore, MemoryBackend, INBOX, mergeRecord } from './vendor/store-js/index.js';
-import { rng } from './helpers.mjs';
+import { createEngine, rng } from './helpers.mjs';
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const sortKeys = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
@@ -305,7 +305,7 @@ async function simulate(seed, { steps = 1500 } = {}) {
       store.addTask({ title: `planted ${stats.planted++}` });
       const open = store.tasksIn(INBOX).open;
       if (open.length > 1) store.updateTask(pick(open).id, { title: 'defaced', note: 'defaced' });
-      const engine = await createSync({ replica: store.replica, objects, config: { ...STORAGE, ...loot.credentials, secret: loot.secret } });
+      const engine = await createEngine({ replica: store.replica, objects, config: { ...STORAGE, ...loot.credentials, secret: loot.secret } });
       await engine.sync();
     } else if (device.status === 'stolen' && roll < 0.4) {
       // An entry for another device, with our keys, on our word.

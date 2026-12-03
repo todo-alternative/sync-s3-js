@@ -50,9 +50,6 @@ where browser tabs share the replica's storage. `MembershipError.reason` says
 why a device may not sync (`removed`, `update`, `setup`, ...). The design is
 in [removing a device](../overview/docs/device-revocation.md).
 
-`createSync` and `encodeSetupCode`, the older kind with one secret shared by
-all devices, are still exported until the Android port has moved over.
-
 ## What is in it
 
 | File | |
@@ -140,7 +137,7 @@ to use it:
 | File | |
 | --- | --- |
 | `crypto.json` | Key and vault id derivation, sealing with given nonces, opening (and the ways it fails), secrets, base64url. |
-| `setup-codes.json` | Normalising a configuration, and encoding and decoding setup codes. |
+| `storage.json` | Normalising a storage configuration: what is tidied, and what is refused. |
 | `s3-requests.json` | The exact HTTP requests, signatures included, for each storage operation, and how responses are read. |
 | `bucket.json` | A bucket as real devices left it (including a compaction, an object from a newer version, a damaged object and things to ignore), and the records and sync state a new device must end up with. |
 | `compaction.json` | A new device compacting: which objects remain, and what its compaction object holds. |

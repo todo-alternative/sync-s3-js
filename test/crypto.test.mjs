@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateSecret, isSecret, deriveKeys, seal, open, SealError } from '../src/crypto.js';
-import { normalizeConfig, encodeSetupCode, decodeSetupCode } from '../src/config.js';
+import { normalizeStorage } from '../src/config.js';
 import { utf8, fromUtf8, toBase64Url, fromBase64Url } from '../src/bytes.js';
 
 const reason = (r) => (err) => err instanceof SealError && err.reason === r;
@@ -49,34 +49,19 @@ test('secrets', async () => {
   assert.equal(toBase64Url(Uint8Array.of(251, 255, 254)), '-__-');
 });
 
-test('configuration is tidied and checked', () => {
-  const secret = generateSecret();
-  const config = normalizeConfig({
-    endpoint: ' https://s3.example.com/ ', bucket: 'tasks', prefix: '/me/todo/', accessKeyId: ' AK ', secretAccessKey: 'SK', secret,
+test('a storage configuration is tidied and checked', () => {
+  const config = normalizeStorage({
+    endpoint: ' https://s3.example.com/ ', bucket: 'tasks', prefix: '/me/todo/', accessKeyId: ' AK ', secretAccessKey: 'SK', secret: 'not part of it',
   });
   assert.deepEqual(config, {
-    endpoint: 'https://s3.example.com', region: 'us-east-1', bucket: 'tasks', prefix: 'me/todo', accessKeyId: 'AK', secretAccessKey: 'SK', addressing: 'path', secret,
+    endpoint: 'https://s3.example.com', region: 'us-east-1', bucket: 'tasks', prefix: 'me/todo', accessKeyId: 'AK', secretAccessKey: 'SK', addressing: 'path',
   });
-  const ok = { endpoint: 'http://localhost:9000', bucket: 'b-1', accessKeyId: 'a', secretAccessKey: 's', secret };
-  assert.equal(normalizeConfig(ok).prefix, '');
-  assert.throws(() => normalizeConfig({ ...ok, endpoint: 's3.example.com' }), /web address/);
-  assert.throws(() => normalizeConfig({ ...ok, endpoint: 'ftp://x' }), /https/);
-  assert.throws(() => normalizeConfig({ ...ok, bucket: '' }), /bucket/);
-  assert.throws(() => normalizeConfig({ ...ok, prefix: 'a b' }), /folder/);
-  assert.throws(() => normalizeConfig({ ...ok, secretAccessKey: ' ' }), /access key/);
-  assert.throws(() => normalizeConfig({ ...ok, secret: 'abc' }), /secret/);
-  assert.throws(() => normalizeConfig(null), /web address/);
-});
-
-test('a setup code carries the configuration to another device', () => {
-  const config = normalizeConfig({
-    endpoint: 'https://s3.example.com', region: 'eu-west-1', bucket: 'tasks', prefix: 'me', accessKeyId: 'AK', secretAccessKey: 'S/K+=', addressing: 'virtual', secret: generateSecret(),
-  });
-  const code = encodeSetupCode(config);
-  assert.match(code, /^todo-alternative-sync-1\.[A-Za-z0-9_-]+$/);
-  assert.deepEqual(decodeSetupCode(code), config);
-  assert.deepEqual(decodeSetupCode(`  ${code.slice(0, 40)}\n${code.slice(40)}  `), config, 'survives being wrapped by an email client');
-  assert.throws(() => decodeSetupCode('hello'), /not a setup code/);
-  assert.throws(() => decodeSetupCode(code.slice(0, -9)), /incomplete or damaged|secret|web address/);
-  assert.throws(() => decodeSetupCode(code.replace('sync-1.', 'sync-2.')), /newer version/);
+  const ok = { endpoint: 'http://localhost:9000', bucket: 'b-1', accessKeyId: 'a', secretAccessKey: 's' };
+  assert.equal(normalizeStorage(ok).prefix, '');
+  assert.throws(() => normalizeStorage({ ...ok, endpoint: 's3.example.com' }), /web address/);
+  assert.throws(() => normalizeStorage({ ...ok, endpoint: 'ftp://x' }), /https/);
+  assert.throws(() => normalizeStorage({ ...ok, bucket: '' }), /bucket/);
+  assert.throws(() => normalizeStorage({ ...ok, prefix: 'a b' }), /folder/);
+  assert.throws(() => normalizeStorage({ ...ok, secretAccessKey: ' ' }), /access key/);
+  assert.throws(() => normalizeStorage(null), /web address/);
 });

@@ -6,7 +6,7 @@ import { generateRecoveryKey, rootId as rootIdOf, sign } from '../src/keys.js';
 import { generateSecret, seal, open } from '../src/crypto.js';
 import { fromBase64Url, toBase64Url, utf8, fromUtf8 } from '../src/bytes.js';
 import { TodoStore, MemoryBackend, INBOX } from './vendor/store-js/index.js';
-import { contents, settle } from './helpers.mjs';
+import { contents, createEngine, settle } from './helpers.mjs';
 
 const PREFIX = 'user/';
 const titles = (d) => d.store.tasksIn(INBOX).open.map((t) => t.title).sort();
@@ -138,9 +138,8 @@ test('what a removed device writes to the old vault afterwards reaches nobody', 
   await phone.device.replaceSecret({ recovery, keep: [laptop.id] });
   // The laptop has not synced since. The thief writes to the old vault first,
   // using the engine directly, as a patched app would.
-  const { createSync } = await import('../src/index.js');
   tablet.store.addTask({ title: 'planted' });
-  const engine = await createSync({
+  const engine = await createEngine({
     replica: tablet.store.replica, objects, config: { endpoint: 'https://storage.test', bucket: 'bucket', prefix: 'user', accessKeyId: 'a', secretAccessKey: 's', secret: thief },
   });
   await engine.sync();
