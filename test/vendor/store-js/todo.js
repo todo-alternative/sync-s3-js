@@ -3,8 +3,8 @@
 // Three record types:
 //
 //   list  { name, order, createdAt, deleted }
-//   task  { listId, title, note, important, completedAt, myDay, dueDate,
-//           order, createdAt, deleted }
+//   task  { listId, title, note, important, completedAt, myDay, myDayOrder,
+//           dueDate, order, createdAt, deleted }
 //   step  { taskId, title, completed, order, createdAt, deleted }
 //
 // Notes on the model:
@@ -18,6 +18,10 @@
 // - Deleting a list hides its tasks, and deleting a task hides its steps, by
 //   derivation: only the one record is marked deleted.
 // - `order` is a fractional key (see order.js).
+// - `myDayOrder` is another, for the task's place in My Day, which the user
+//   arranges separately from its place in its list. It is written whenever
+//   a task enters My Day, so one left over from an earlier day never counts.
+//   Tasks without one (from before there was such a thing) come last.
 //
 // Reads return plain view objects, rebuilt after each change. Treat them as
 // read-only.
@@ -41,6 +45,11 @@ export const SUGGESTION_GROUPS = ['yesterday', 'overdue', 'today', 'upcoming', '
 
 const byNewest = (a, b) => b.createdAt - a.createdAt || compareOrder(a, b);
 const byCompletion = (a, b) => b.completedAt - a.completedAt || compareOrder(a, b);
+// As arranged in My Day; tasks never given a place there come last, newest first.
+const byMyDay = (a, b) => {
+  if (a.myDayOrder === null || b.myDayOrder === null) return (a.myDayOrder === null) - (b.myDayOrder === null) || byNewest(a, b);
+  return a.myDayOrder < b.myDayOrder ? -1 : a.myDayOrder > b.myDayOrder ? 1 : compareOrder(a, b);
+};
 const byDue = (a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : byNewest(a, b));
 
 const text = (v) => (typeof v === 'string' ? v : '');
@@ -153,6 +162,7 @@ export class TodoStore {
         important: !!important,
         completedAt: null,
         myDay: myDay ? this.today() : null,
+        myDayOrder: myDay ? this._topOfMyDay() : null,
         dueDate,
         order: this._topOf(listId),
         createdAt: this.now(),
@@ -195,9 +205,11 @@ export class TodoStore {
     this.replica.commit([{ id, type: 'task', fields: { important: !!important } }]);
   }
 
+  // A task added to My Day goes to the top of it.
   setMyDay(id, inMyDay) {
-    if (!this.getTask(id)) return;
-    this.replica.commit([{ id, type: 'task', fields: { myDay: inMyDay ? this.today() : null } }]);
+    const task = this.getTask(id);
+    if (!task || task.myDay === !!inMyDay) return;
+    this.replica.commit([{ id, type: 'task', fields: inMyDay ? { myDay: this.today(), myDayOrder: this._topOfMyDay() } : { myDay: null } }]);
   }
 
   deleteTask(id) {
@@ -259,12 +271,20 @@ export class TodoStore {
     this._place('step', task.steps, id, before);
   }
 
+  // Move a task, within My Day, to just ahead of task `before` (or to the
+  // end of the open tasks if null). Its place in its list does not change.
+  moveInMyDay(id, { before = null } = {}) {
+    const task = this.getTask(id);
+    if (!task?.myDay) return;
+    this._place('task', this.tasksIn('myday').open, id, before, 'myDayOrder');
+  }
+
   // ------------------------------------------------------------ views
 
   // Tasks shown in a view, as { open, completed }. `viewId` is 'myday',
   // 'important', 'planned', INBOX or a list id.
   //
-  // - My Day: tasks added to My Day today.
+  // - My Day: tasks added to My Day today, open ones as the user arranged them.
   // - Important and Planned show open tasks only; Planned is sorted by due date.
   // - A list shows open tasks in their manual order, then completed tasks,
   //   most recently completed first.
@@ -280,7 +300,7 @@ export class TodoStore {
       open = all.filter((t) => t.dueDate && !t.completed).sort(byDue);
     } else {
       const inView = viewId === 'myday' ? all.filter((t) => t.myDay) : all.filter((t) => t.listId === viewId);
-      open = inView.filter((t) => !t.completed).sort(viewId === 'myday' ? byNewest : compareOrder);
+      open = inView.filter((t) => !t.completed).sort(viewId === 'myday' ? byMyDay : compareOrder);
       completed = inView.filter((t) => t.completed).sort(byCompletion);
     }
     const result = { open, completed };
@@ -383,24 +403,30 @@ export class TodoStore {
     return keyBetween(null, this.tasksIn(listId).open[0]?.order ?? null);
   }
 
+  _topOfMyDay() {
+    return keyBetween(null, this.tasksIn('myday').open[0]?.myDayOrder ?? null);
+  }
+
   // Give `id` an order key that puts it just ahead of `beforeId` among
-  // `siblings` (which are sorted, and include the item itself).
-  _place(type, siblings, id, beforeId) {
+  // `siblings` (which are sorted, and include the item itself). `field` is
+  // the key that orders them.
+  _place(type, siblings, id, beforeId, field = 'order') {
     if (id === beforeId) return;
     const others = siblings.filter((s) => s.id !== id);
     let at = beforeId === null ? others.length : others.findIndex((s) => s.id === beforeId);
     if (at < 0) at = others.length;
-    const prev = others[at - 1]?.order ?? null;
-    const next = others[at]?.order ?? null;
-    if (prev !== null && next !== null && prev >= next) {
+    const prev = others[at - 1]?.[field] ?? null;
+    const next = others[at]?.[field] ?? null;
+    if ((prev !== null && next !== null && prev >= next) || others.some((s) => s[field] === null)) {
       // Two neighbours share a key: two devices each generated it without
-      // seeing the other's. There is no room between them, so renumber.
+      // seeing the other's. There is no room between them, so renumber. The
+      // same if a sibling has no key at all (only in My Day).
       others.splice(at, 0, { id });
       let key = null;
-      this.replica.commit(others.map((s) => ({ id: s.id, type, fields: { order: (key = keyBetween(key, null)) } })));
+      this.replica.commit(others.map((s) => ({ id: s.id, type, fields: { [field]: (key = keyBetween(key, null)) } })));
       return;
     }
-    this.replica.commit([{ id, type, fields: { order: keyBetween(prev, next) } }]);
+    this.replica.commit([{ id, type, fields: { [field]: keyBetween(prev, next) } }]);
   }
 
   _index() {
@@ -428,6 +454,7 @@ export class TodoStore {
           completed: completedAt !== null,
           completedAt,
           myDay: f.myDay === today,
+          myDayOrder: isOrderKey(f.myDayOrder) ? f.myDayOrder : null,
           dueDate: isDate(f.dueDate) ? f.dueDate : null,
           order: orderOf(f.order),
           createdAt: timeOf(f.createdAt),
