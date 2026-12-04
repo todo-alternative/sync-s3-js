@@ -4,7 +4,7 @@
 //
 //   list  { name, order, createdAt, deleted }
 //   task  { listId, title, note, important, completedAt, myDay, myDayOrder,
-//           dueDate, order, createdAt, deleted }
+//           dueDate, reminder, order, createdAt, deleted }
 //   step  { taskId, title, completed, order, createdAt, deleted }
 //
 // Notes on the model:
@@ -15,6 +15,13 @@
 // - `myDay` holds the date the task was added to My Day. It is in My Day only
 //   while that is today's date, so My Day empties itself overnight.
 // - `completedAt` is a time (ms) or null. `dueDate` is 'YYYY-MM-DD' or null.
+// - `reminder` is a time (ms) or null: the moment the user asked to be
+//   reminded of the task. It is an instant, unlike `dueDate`, so it comes at
+//   the same moment wherever the device is. Nothing writes it but the user:
+//   it stays as it is once its time has passed, and when the task is
+//   completed. A reminder is acted on only while its task is open, so a task
+//   completed and reopened before the time is still reminded of. This code
+//   only stores reminders; delivering them is up to each app.
 // - Deleting a list hides its tasks, and deleting a task hides its steps, by
 //   derivation: only the one record is marked deleted.
 // - `order` is a fractional key (see order.js).
@@ -51,10 +58,12 @@ const byMyDay = (a, b) => {
   return a.myDayOrder < b.myDayOrder ? -1 : a.myDayOrder > b.myDayOrder ? 1 : compareOrder(a, b);
 };
 const byDue = (a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : byNewest(a, b));
+const byReminder = (a, b) => a.reminder - b.reminder || byNewest(a, b);
 
 const text = (v) => (typeof v === 'string' ? v : '');
 const orderOf = (v) => (isOrderKey(v) ? v : 'V');
 const timeOf = (v) => (Number.isFinite(v) ? v : 0);
+const isTime = (v) => Number.isFinite(v);
 
 export class TodoStore {
   // Options are passed to Replica.open. With no backend, data lives in memory.
@@ -146,11 +155,12 @@ export class TodoStore {
   }
 
   // New tasks go to the top of their list.
-  addTask({ title, listId = INBOX, important = false, myDay = false, dueDate = null, note = '' } = {}) {
+  addTask({ title, listId = INBOX, important = false, myDay = false, dueDate = null, reminder = null, note = '' } = {}) {
     const clean = text(title).trim();
     if (!clean) return null;
     if (!this.hasList(listId)) throw new Error(`No such list: ${listId}`);
     if (dueDate !== null && !isDate(dueDate)) throw new TypeError(`Bad due date: ${dueDate}`);
+    if (reminder !== null && !isTime(reminder)) throw new TypeError(`Bad reminder: ${reminder}`);
     const id = newId();
     this.replica.commit([{
       id,
@@ -164,6 +174,7 @@ export class TodoStore {
         myDay: myDay ? this.today() : null,
         myDayOrder: myDay ? this._topOfMyDay() : null,
         dueDate,
+        reminder,
         order: this._topOf(listId),
         createdAt: this.now(),
         deleted: false,
@@ -210,6 +221,14 @@ export class TodoStore {
     const task = this.getTask(id);
     if (!task || task.myDay === !!inMyDay) return;
     this.replica.commit([{ id, type: 'task', fields: inMyDay ? { myDay: this.today(), myDayOrder: this._topOfMyDay() } : { myDay: null } }]);
+  }
+
+  // Set the time (ms) the user is to be reminded of a task, or clear it with
+  // null. Setting it again later is how a reminder is snoozed.
+  setReminder(id, time) {
+    if (time !== null && !isTime(time)) throw new TypeError(`Bad reminder: ${time}`);
+    if (!this.getTask(id)) return;
+    this.replica.commit([{ id, type: 'task', fields: { reminder: time } }]);
   }
 
   deleteTask(id) {
@@ -368,6 +387,14 @@ export class TodoStore {
     return SUGGESTION_GROUPS.filter((g) => groups[g].length).map((group) => ({ group, tasks: groups[group] }));
   }
 
+  // Open tasks that have a reminder, soonest first, whether or not its time
+  // has passed. An app that notifies takes the ones still to come from here.
+  reminders() {
+    const idx = this._index();
+    idx.reminders ??= [...idx.taskById.values()].filter((t) => t.reminder !== null && !t.completed).sort(byReminder);
+    return idx.reminders;
+  }
+
   // What a task added while looking at a view should start with.
   defaultsFor(viewId) {
     if (viewId === 'myday') return { listId: INBOX, myDay: true };
@@ -456,6 +483,7 @@ export class TodoStore {
           myDay: f.myDay === today,
           myDayOrder: isOrderKey(f.myDayOrder) ? f.myDayOrder : null,
           dueDate: isDate(f.dueDate) ? f.dueDate : null,
+          reminder: isTime(f.reminder) ? f.reminder : null,
           order: orderOf(f.order),
           createdAt: timeOf(f.createdAt),
           steps: [],
@@ -489,6 +517,7 @@ export class TodoStore {
       stepById,
       lastMyDay,
       views: new Map(),
+      reminders: null,
     };
     return this._idx;
   }
