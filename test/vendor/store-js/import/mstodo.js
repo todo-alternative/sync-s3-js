@@ -21,9 +21,13 @@
 // - Microsoft's default list becomes the built-in Tasks list.
 // - Brought across: titles, notes (as plain text), importance, completion,
 //   due dates, My Day, steps, and the manual order of lists and tasks.
-// - Repeat rules and reminders have no equivalent here yet. They are kept,
-//   as Microsoft stored them, in the task's `imported` field, so that
-//   nothing is lost when those features exist.
+// - A reminder at a time still to come becomes the task's reminder. One
+//   whose time has passed is not brought to life.
+// - Repeat rules have no equivalent here yet. They are kept, as Microsoft
+//   stored them, in the task's `imported` field, so that nothing is lost
+//   when that feature exists. Reminders are kept there too, as they were:
+//   the ones taken, and the kinds that are not understood (anything but a
+//   time).
 // - Not imported: file attachments, categories, list themes.
 
 import { INBOX } from '../todo.js';
@@ -106,6 +110,13 @@ function completion(task) {
   return new Date(y, m - 1, dd, 12).getTime();
 }
 
+// The task's reminder, if it is at a time and that time is still to come.
+function reminderTime(task, now) {
+  if (task.reminder?.reminder_type !== 'TimeBased') return null;
+  const at = instant(task.reminder.reminder_date);
+  return at !== null && at > now ? at : null;
+}
+
 // A stable id of our own for one of Microsoft's.
 async function idFor(kind, sourceId) {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mstodo:${kind}:${sourceId}`)));
@@ -139,10 +150,11 @@ export function summarizeMsTodoDump(data) {
 //   out. null (the default) imports them all.
 //
 // Resolves to a summary:
-//   { lists, tasks, steps: { added, existing },
+//   { lists, tasks, steps: { added, existing }, reminders,
 //     skippedOldCompleted, keptForLater: { repeating, reminders }, notImported: { attachments } }
-// where keptForLater counts open tasks whose repeat rule or reminder was
-// stored but will not act.
+// where `reminders` counts open tasks that came with a reminder still to
+// come, and keptForLater counts open tasks whose repeat rule, or reminder of
+// a kind not understood here, was stored but will not act.
 export async function importMsTodo(store, data, { completedSince = null } = {}) {
   const account = findAccount(data);
   if (!account) throw new Error('This is not a Microsoft To Do export file');
@@ -154,6 +166,7 @@ export async function importMsTodo(store, data, { completedSince = null } = {}) 
     lists: { added: 0, existing: 0 },
     tasks: { added: 0, existing: 0 },
     steps: { added: 0, existing: 0 },
+    reminders: 0,
     skippedOldCompleted: 0,
     keptForLater: { repeating: 0, reminders: 0 },
     notImported: { attachments: isRows(account.linkedEntities) ? account.linkedEntities.length : 0 },
@@ -206,6 +219,7 @@ export async function importMsTodo(store, data, { completedSince = null } = {}) 
       completedAt,
       myDay: day(task.committed_day),
       dueDate: day(task.due_date),
+      reminder: reminderTime(task, now),
       order,
       createdAt: instant(task.created_at) ?? now,
       deleted: false,
@@ -215,10 +229,11 @@ export async function importMsTodo(store, data, { completedSince = null } = {}) 
     if (task.reminder && task.reminder.reminder_type !== 'None') imported.reminder = task.reminder;
     if (Object.keys(imported).length) {
       fields.imported = { from: 'microsoft-todo', ...imported };
-      if (completedAt === null && !replica.get(id)) {
-        if (imported.recurrence) result.keptForLater.repeating++;
-        if (imported.reminder) result.keptForLater.reminders++;
-      }
+    }
+    if (completedAt === null && !replica.get(id)) {
+      if (imported.recurrence) result.keptForLater.repeating++;
+      if (fields.reminder !== null) result.reminders++;
+      else if (imported.reminder && imported.reminder.reminder_type !== 'TimeBased') result.keptForLater.reminders++;
     }
     add('tasks', 'task', id, fields);
   }
