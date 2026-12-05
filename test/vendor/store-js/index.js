@@ -2,10 +2,11 @@ export { TodoStore, INBOX, SMART_VIEWS, EXPORT_FORMAT, SUGGESTION_GROUPS } from 
 export { Replica, SCHEMA_VERSION } from './replica.js';
 export { MemoryBackend } from './backends/memory.js';
 export { IndexedDBBackend } from './backends/indexeddb.js';
-export { Clock, formatStamp, parseStamp, isStamp } from './hlc.js';
+export { Clock, formatStamp, parseStamp, isStamp, floorStamp } from './hlc.js';
 export { keyBetween, compareOrder, isOrderKey } from './order.js';
 export { mergeRecord, isRecord } from './record.js';
 export { localDate, toJsDate, addDays, dueBucket, isDate } from './dates.js';
-export { newId } from './ids.js';
+export { newId, derivedId } from './ids.js';
+export { readRepeat, nextDue, weekday, REPEAT_UNITS, MAX_INTERVAL } from './repeat.js';
 export { importMsTodo, summarizeMsTodoDump, isMsTodoDump, MSTODO_DUMP_SNIPPET } from './import/mstodo.js';
 export { htmlToText } from './import/html.js';

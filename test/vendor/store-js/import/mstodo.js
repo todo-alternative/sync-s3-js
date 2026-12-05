@@ -23,16 +23,21 @@
 //   due dates, My Day, steps, and the manual order of lists and tasks.
 // - A reminder at a time still to come becomes the task's reminder. One
 //   whose time has passed is not brought to life.
-// - Repeat rules have no equivalent here yet. They are kept, as Microsoft
-//   stored them, in the task's `imported` field, so that nothing is lost
-//   when that feature exists. Reminders are kept there too, as they were:
-//   the ones taken, and the kinds that are not understood (anything but a
-//   time).
+// - An open task's repeat rule becomes its `repeat` (see repeat.js) if it is
+//   one of the kinds To Do offers: daily, weekly (on given days or not),
+//   monthly or yearly on a day of the month, every so many of each. Others
+//   (Outlook's "the second Tuesday", say) are not understood. Completed tasks
+//   do not repeat here: To Do has made their next occurrence already.
+// - Repeat rules and reminders are also kept as Microsoft stored them, in
+//   the task's `imported` field, so that nothing is lost: the ones taken,
+//   and the kinds that are not understood.
 // - Not imported: file attachments, categories, list themes.
 
 import { INBOX } from '../todo.js';
 import { keyBetween } from '../order.js';
 import { isDate } from '../dates.js';
+import { derivedId } from '../ids.js';
+import { makeRepeat, MAX_INTERVAL } from '../repeat.js';
 import { htmlToText } from './html.js';
 
 // Run in the developer console of the To Do web app, signed in. It reads the
@@ -117,11 +122,29 @@ function reminderTime(task, now) {
   return at !== null && at > now ? at : null;
 }
 
+const REPEAT_TYPES = { daily: 'day', weekly: 'week', absolutemonthly: 'month', absoluteyearly: 'year' };
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+// The task's repeat rule as ours, for a task due on `dueDate`, or null if it
+// has none or it is of a kind not understood here. Days of the week may be
+// names ('Monday') or numbers (Sunday 0).
+function repeatRule(recurrence, dueDate) {
+  const every = REPEAT_TYPES[text(recurrence?.type).toLowerCase()];
+  if (!every) return null;
+  const interval = Number(recurrence.interval);
+  const days = Array.isArray(recurrence.days_of_week) ? recurrence.days_of_week : [];
+  const weekdays = days.map((d) => (typeof d === 'string' ? WEEKDAYS.indexOf(d.toLowerCase()) : d));
+  if (!weekdays.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) return null;
+  return makeRepeat({
+    every,
+    interval: Number.isInteger(interval) && interval >= 1 ? Math.min(interval, MAX_INTERVAL) : 1,
+    weekdays: every === 'week' ? weekdays : null,
+  }, dueDate);
+}
+
 // A stable id of our own for one of Microsoft's.
 async function idFor(kind, sourceId) {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mstodo:${kind}:${sourceId}`)));
-  const hex = Array.from(hash.subarray(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return derivedId(`mstodo:${kind}:${sourceId}`);
 }
 
 const sourceId = (row) => text(row.remote_id) || text(row.id) || text(row.local_id);
@@ -150,11 +173,12 @@ export function summarizeMsTodoDump(data) {
 //   out. null (the default) imports them all.
 //
 // Resolves to a summary:
-//   { lists, tasks, steps: { added, existing }, reminders,
+//   { lists, tasks, steps: { added, existing }, reminders, repeating,
 //     skippedOldCompleted, keptForLater: { repeating, reminders }, notImported: { attachments } }
 // where `reminders` counts open tasks that came with a reminder still to
-// come, and keptForLater counts open tasks whose repeat rule, or reminder of
-// a kind not understood here, was stored but will not act.
+// come, `repeating` open tasks that repeat, and keptForLater counts open
+// tasks whose repeat rule, or reminder, of a kind not understood here was
+// stored but will not act.
 export async function importMsTodo(store, data, { completedSince = null } = {}) {
   const account = findAccount(data);
   if (!account) throw new Error('This is not a Microsoft To Do export file');
@@ -167,6 +191,7 @@ export async function importMsTodo(store, data, { completedSince = null } = {}) 
     tasks: { added: 0, existing: 0 },
     steps: { added: 0, existing: 0 },
     reminders: 0,
+    repeating: 0,
     skippedOldCompleted: 0,
     keptForLater: { repeating: 0, reminders: 0 },
     notImported: { attachments: isRows(account.linkedEntities) ? account.linkedEntities.length : 0 },
@@ -211,6 +236,11 @@ export async function importMsTodo(store, data, { completedSince = null } = {}) 
     const order = keyBetween(orders.get(listId) ?? null, null);
     orders.set(listId, order);
 
+    // A rule counts from the due date, so a repeating task needs one. To Do
+    // gives them one; failing that, the rule's start, or today.
+    const dueDate = day(task.due_date);
+    const anchor = dueDate ?? day(task.recurrence?.start_date) ?? store.today();
+    const repeat = completedAt === null && task.recurrence ? repeatRule(task.recurrence, anchor) : null;
     const fields = {
       listId,
       title,
@@ -218,8 +248,9 @@ export async function importMsTodo(store, data, { completedSince = null } = {}) 
       important: Number(task.importance) > 0,
       completedAt,
       myDay: day(task.committed_day),
-      dueDate: day(task.due_date),
+      dueDate: repeat ? anchor : dueDate,
       reminder: reminderTime(task, now),
+      repeat,
       order,
       createdAt: instant(task.created_at) ?? now,
       deleted: false,
@@ -231,7 +262,8 @@ export async function importMsTodo(store, data, { completedSince = null } = {}) 
       fields.imported = { from: 'microsoft-todo', ...imported };
     }
     if (completedAt === null && !replica.get(id)) {
-      if (imported.recurrence) result.keptForLater.repeating++;
+      if (repeat) result.repeating++;
+      else if (imported.recurrence) result.keptForLater.repeating++;
       if (fields.reminder !== null) result.reminders++;
       else if (imported.reminder && imported.reminder.reminder_type !== 'TimeBased') result.keptForLater.reminders++;
     }
