@@ -13,7 +13,8 @@ export { DeviceSync, MembershipError } from './device-sync.js';
 // Sync for a replica and a storage configuration (see config.js), as a
 // device among others that can be added and removed (see device-sync.js).
 // The device must then be set up: setUp(), join() or replaceSecret().
-// options: { fetch, objects, compactAfter, retryFor, retryAtLeast, now } for tests and tuning.
+// options: { fetch, objects, compactAfter, retryFor, retryAtLeast, now } for tests and tuning,
+// and extractableKeys for a device that keeps its keys in a file (see keys.js).
 export function createDeviceSync({ replica, storage, ...options }) {
   const s = normalizeStorage(storage);
   const prefix = s.prefix ? `${s.prefix}/` : '';

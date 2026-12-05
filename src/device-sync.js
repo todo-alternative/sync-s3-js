@@ -97,9 +97,12 @@ export class DeviceSync {
   //   recoveryKit().
   // prefix: where in the bucket to work; '' or a path ending in '/'.
   // where: a string identifying the store and prefix, e.g. its address.
+  // extractableKeys: make this device's private keys exportable, for a
+  //   device that must write them to a file (see keys.js generateDeviceKey).
   // The rest (compactAfter, retryFor, retryAtLeast) is passed to the engine.
-  constructor({ replica, objects, connect = () => objects, credentials = null, storage = null, prefix = '', where = '', now = Date.now, ...engineOptions }) {
+  constructor({ replica, objects, connect = () => objects, credentials = null, storage = null, prefix = '', where = '', now = Date.now, extractableKeys = false, ...engineOptions }) {
     this.replica = replica;
+    this.extractableKeys = extractableKeys;
     this.connect = connect;
     this.credentials = credentials;
     this.storage = storage;
@@ -169,7 +172,7 @@ export class DeviceSync {
     return this._queued(async () => {
       const recovery = await generateRecoveryKey();
       const rootId = await rootIdOf(recovery.publicKey);
-      const keys = await generateDeviceKey();
+      const keys = await generateDeviceKey({ extractable: this.extractableKeys });
       const tail = newEpochTail(1);
       const secret = generateSecret();
       const me = { id: this.replica.deviceId, name, addedAt: this.now(), agree: keys.agree, sign: keys.sign };
@@ -233,7 +236,7 @@ export class DeviceSync {
           return;
         }
       }
-      const keys = await generateDeviceKey();
+      const keys = await generateDeviceKey({ extractable: this.extractableKeys });
       const me = { id: this.replica.deviceId, name, addedAt: this.now(), agree: keys.agree, sign: keys.sign };
       let entry;
       try {
@@ -458,7 +461,7 @@ export class DeviceSync {
 
       const mine = devices.find((d) => d.id === me);
       const sameKeys = state?.rootId === rootId && state.keys && mine && mine.agree === state.keys.agree && mine.sign === state.keys.sign;
-      const keys = sameKeys ? state.keys : await generateDeviceKey();
+      const keys = sameKeys ? state.keys : await generateDeviceKey({ extractable: this.extractableKeys });
       const myName = name ?? state?.name ?? mine?.name ?? '';
       const tail = newEpochTail(old.number + 1);
       const secret = generateSecret();

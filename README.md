@@ -45,6 +45,11 @@ await device.changeCredentials({ accessKeyId: '…', secretAccessKey: '…' }); 
 await device.leave();                           // stop syncing on this device
 ```
 
+A device's private keys cannot be exported, and are kept as `CryptoKey`
+objects (IndexedDB stores them as they are). A program with nowhere to keep
+one passes `extractableKeys: true` to `createDeviceSync`, and stores them
+itself, as JWK; the command-line client does this.
+
 Every call on a device must run under the lock that `sync()` runs under,
 where browser tabs share the replica's storage. `MembershipError.reason` says
 why a device may not sync (`removed`, `update`, `setup`, ...). The design is

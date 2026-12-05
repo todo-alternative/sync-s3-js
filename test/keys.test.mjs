@@ -13,6 +13,27 @@ function flip(text, index) {
   return toBase64Url(bytes);
 }
 
+test('device keys are not exportable, unless asked for (the command-line client)', async () => {
+  const device = await generateDeviceKey();
+  assert.equal(device.agreeKey.extractable, false);
+  assert.equal(device.signKey.extractable, false);
+  await assert.rejects(crypto.subtle.exportKey('jwk', device.agreeKey));
+
+  // Written out as JWK and imported again, the keys still work.
+  const kept = await generateDeviceKey({ extractable: true });
+  const ECDH = { name: 'ECDH', namedCurve: 'P-256' };
+  const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' };
+  const again = {
+    ...kept,
+    agreeKey: await crypto.subtle.importKey('jwk', await crypto.subtle.exportKey('jwk', kept.agreeKey), ECDH, true, ['deriveBits']),
+    signKey: await crypto.subtle.importKey('jwk', await crypto.subtle.exportKey('jwk', kept.signKey), ECDSA, true, ['sign']),
+  };
+  const secret = generateSecret();
+  assert.equal(await unwrapSecret(again, 'root/0000000002/device-a', await wrapSecret(kept.agree, 'root/0000000002/device-a', secret)), secret);
+  const bytes = utf8('an invitation');
+  assert.equal(await verify(kept.sign, await sign(again.signKey, bytes), bytes), true);
+});
+
 test('a secret wrapped to a device is read only by that device, in that context', async () => {
   const device = await generateDeviceKey();
   const secret = generateSecret();

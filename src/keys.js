@@ -92,9 +92,13 @@ const publicText = async (key) => toBase64Url(new Uint8Array(await crypto.subtle
 // agreeKey and signKey are the private halves and cannot be exported. Keep
 // the CryptoKeys themselves (IndexedDB stores one as it is). agree and sign
 // are the public halves.
-export async function generateDeviceKey() {
-  const agree = await crypto.subtle.generateKey(ECDH, false, ['deriveBits']);
-  const sign = await crypto.subtle.generateKey(ECDSA, false, ['sign']);
+//
+// extractable: only for a device with nowhere to keep a CryptoKey as it is
+// (the command-line client, which keeps its state in a file). Its private
+// halves can then be exported, as JWK, to be stored and imported again.
+export async function generateDeviceKey({ extractable = false } = {}) {
+  const agree = await crypto.subtle.generateKey(ECDH, extractable, ['deriveBits']);
+  const sign = await crypto.subtle.generateKey(ECDSA, extractable, ['sign']);
   return { agreeKey: agree.privateKey, signKey: sign.privateKey, agree: await publicText(agree.publicKey), sign: await publicText(sign.publicKey) };
 }
 
