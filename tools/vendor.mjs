@@ -8,12 +8,35 @@
 // Set STORE_JS to use a checkout somewhere other than ../store-js.
 import { cp, readdir, readFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 export const source = resolve(process.env.STORE_JS || join(root, '..', 'store-js'), 'src');
 export const target = join(root, 'test', 'vendor', 'store-js');
+
+// Why a copy might not match what others will get from the source repository:
+// changes there to the copied paths that are not committed, or commits not
+// pushed. Copying them is allowed (while working on both at once), but the
+// copy then holds what only this machine has.
+function unshared(repo, paths) {
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trimEnd();
+  const out = [];
+  try {
+    const dirty = git('status', '--porcelain', '--', ...paths);
+    if (dirty) out.push(`uncommitted changes:\n${dirty.replace(/^/gm, '    ')}`);
+  } catch {
+    return out; // not a git repository
+  }
+  try {
+    const ahead = Number(git('rev-list', '--count', '@{upstream}..HEAD'));
+    if (ahead) out.push(`${ahead} commit${ahead === 1 ? '' : 's'} not pushed`);
+  } catch {
+    // no upstream branch
+  }
+  return out;
+}
 
 async function files(dir) {
   const out = [];
@@ -45,6 +68,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (diff.length) console.error(`test/vendor/store-js is out of date:\n  ${diff.join('\n  ')}\nRun: npm run vendor`);
     process.exit(diff.length ? 1 : 0);
   }
+  for (const w of unshared(dirname(source), ['src'])) console.warn(`warning: store-js has ${w}`);
   await rm(target, { recursive: true, force: true });
   await cp(source, target, { recursive: true });
   console.log(`test/vendor/store-js updated (${diff.length} file${diff.length === 1 ? '' : 's'} changed)`);
