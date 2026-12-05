@@ -24,6 +24,12 @@ export function formatStamp(ms, counter, nodeId) {
   return `${pad(ms, MS_WIDTH)}-${pad(counter, COUNTER_WIDTH)}-${nodeId}`;
 }
 
+// The lowest stamp a node can issue: time 0, counter 0. Used for writes that
+// any real write, from any device, should win over (see Replica.commit).
+export function floorStamp(nodeId) {
+  return formatStamp(0, 0, nodeId);
+}
+
 export function isStamp(s) {
   return typeof s === 'string' && STAMP_RE.test(s);
 }

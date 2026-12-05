@@ -4,7 +4,7 @@
 //
 //   list  { name, order, createdAt, deleted }
 //   task  { listId, title, note, important, completedAt, myDay, myDayOrder,
-//           dueDate, reminder, order, createdAt, deleted }
+//           dueDate, reminder, repeat, order, createdAt, deleted }
 //   step  { taskId, title, completed, order, createdAt, deleted }
 //
 // Notes on the model:
@@ -22,6 +22,14 @@
 //   completed. A reminder is acted on only while its task is open, so a task
 //   completed and reopened before the time is still reminded of. This code
 //   only stores reminders; delivering them is up to each app.
+// - `repeat` is null or a rule (see repeat.js) anchored to `dueDate`. Each
+//   occurrence of a repeating task is a task of its own: completing one
+//   creates the next, due on the rule's next date, with its title, note,
+//   importance, list, steps (not done) and rule, and its reminder moved on by
+//   as many days as its due date. The next one's id is derived from the
+//   completed one's, so two devices that both complete it create one task,
+//   not two; and it is written provisionally (Replica.commit), so a device
+//   that creates it late does not undo edits made to it meanwhile.
 // - Deleting a list hides its tasks, and deleting a task hides its steps, by
 //   derivation: only the one record is marked deleted.
 // - `order` is a fractional key (see order.js).
@@ -38,7 +46,8 @@ import { MemoryBackend } from './backends/memory.js';
 import { keyBetween, compareOrder, isOrderKey } from './order.js';
 import { localDate, isDate, addDays } from './dates.js';
 import { isRecord } from './record.js';
-import { newId } from './ids.js';
+import { newId, derivedId } from './ids.js';
+import { readRepeat, makeRepeat, withDueDate, nextDue, shiftTime, daysBetween } from './repeat.js';
 
 export const INBOX = 'inbox';
 export const SMART_VIEWS = ['myday', 'important', 'planned'];
@@ -154,13 +163,18 @@ export class TodoStore {
     return this._index().taskById.get(id) ?? null;
   }
 
-  // New tasks go to the top of their list.
-  addTask({ title, listId = INBOX, important = false, myDay = false, dueDate = null, reminder = null, note = '' } = {}) {
+  // New tasks go to the top of their list. A task that repeats is due today
+  // if no due date is given.
+  addTask({ title, listId = INBOX, important = false, myDay = false, dueDate = null, reminder = null, repeat = null, note = '' } = {}) {
     const clean = text(title).trim();
     if (!clean) return null;
     if (!this.hasList(listId)) throw new Error(`No such list: ${listId}`);
     if (dueDate !== null && !isDate(dueDate)) throw new TypeError(`Bad due date: ${dueDate}`);
     if (reminder !== null && !isTime(reminder)) throw new TypeError(`Bad reminder: ${reminder}`);
+    if (repeat !== null) {
+      dueDate ??= this.today();
+      repeat = makeRepeat(repeat, dueDate);
+    }
     const id = newId();
     this.replica.commit([{
       id,
@@ -175,6 +189,7 @@ export class TodoStore {
         myDayOrder: myDay ? this._topOfMyDay() : null,
         dueDate,
         reminder,
+        repeat,
         order: this._topOf(listId),
         createdAt: this.now(),
         deleted: false,
@@ -183,7 +198,9 @@ export class TodoStore {
     return id;
   }
 
-  // patch may contain: title, note, dueDate, listId.
+  // patch may contain: title, note, dueDate, listId. Clearing the due date of
+  // a repeating task stops it repeating; changing it moves the rule's day of
+  // the month along with it.
   updateTask(id, patch) {
     const task = this.getTask(id);
     if (!task) return;
@@ -196,6 +213,7 @@ export class TodoStore {
     if ('dueDate' in patch) {
       if (patch.dueDate !== null && !isDate(patch.dueDate)) throw new TypeError(`Bad due date: ${patch.dueDate}`);
       fields.dueDate = patch.dueDate;
+      if (task.repeat) fields.repeat = patch.dueDate === null ? null : withDueDate(task.repeat, patch.dueDate);
     }
     if ('listId' in patch && patch.listId !== task.listId) {
       if (!this.hasList(patch.listId)) throw new Error(`No such list: ${patch.listId}`);
@@ -205,10 +223,16 @@ export class TodoStore {
     this.replica.commit([{ id, type: 'task', fields }]);
   }
 
+  // Completing a repeating task also creates its next occurrence, unless that
+  // exists already (it was completed before, and reopened).
   setCompleted(id, completed) {
     const task = this.getTask(id);
     if (!task || task.completed === !!completed) return;
-    this.replica.commit([{ id, type: 'task', fields: { completedAt: completed ? this.now() : null } }]);
+    const now = this.now();
+    this.replica.commit([
+      { id, type: 'task', fields: { completedAt: completed ? now : null } },
+      ...(completed ? this._nextOccurrence(task, now) : []),
+    ]);
   }
 
   setImportant(id, important) {
@@ -229,6 +253,27 @@ export class TodoStore {
     if (time !== null && !isTime(time)) throw new TypeError(`Bad reminder: ${time}`);
     if (!this.getTask(id)) return;
     this.replica.commit([{ id, type: 'task', fields: { reminder: time } }]);
+  }
+
+  // Make a task repeat, with a rule { every, interval, weekdays } (see
+  // repeat.js), or stop it with null. A task with no due date is made due
+  // today, as the rule counts from the due date.
+  setRepeat(id, repeat) {
+    const task = this.getTask(id);
+    if (repeat === null) {
+      if (task) this.replica.commit([{ id, type: 'task', fields: { repeat: null } }]);
+      return;
+    }
+    const dueDate = task?.dueDate ?? this.today();
+    const rule = makeRepeat(repeat, dueDate);
+    if (!task) return;
+    this.replica.commit([{ id, type: 'task', fields: { dueDate, repeat: rule } }]);
+  }
+
+  // The due date the next occurrence of a repeating task will have, or null.
+  nextDueDate(id) {
+    const task = this.getTask(id);
+    return task?.repeat ? nextDue(task.repeat, task.dueDate ?? this.today()) : null;
   }
 
   deleteTask(id) {
@@ -426,6 +471,47 @@ export class TodoStore {
 
   // ------------------------------------------------------------ internals
 
+  // The records that create the occurrence after `task`, as commit changes:
+  // none if it does not repeat or its next occurrence exists already.
+  _nextOccurrence(task, now) {
+    if (!task.repeat) return [];
+    const from = task.dueDate ?? this.today();
+    const dueDate = nextDue(task.repeat, from);
+    const id = derivedId(`repeat:${task.id}`);
+    if (dueDate === null || this.replica.get(id)) return [];
+    const changes = [{
+      id,
+      type: 'task',
+      provisional: true,
+      fields: {
+        listId: task.listId,
+        title: task.title,
+        note: task.note,
+        important: task.important,
+        completedAt: null,
+        myDay: null,
+        myDayOrder: null,
+        dueDate,
+        reminder: task.reminder === null ? null : shiftTime(task.reminder, daysBetween(from, dueDate)),
+        repeat: task.repeat,
+        order: task.order,
+        createdAt: now,
+        deleted: false,
+      },
+    }];
+    for (const step of task.steps) {
+      const stepId = derivedId(`repeat:${step.id}`);
+      if (this.replica.get(stepId)) continue;
+      changes.push({
+        id: stepId,
+        type: 'step',
+        provisional: true,
+        fields: { taskId: id, title: step.title, completed: false, order: step.order, createdAt: now, deleted: false },
+      });
+    }
+    return changes;
+  }
+
   _topOf(listId) {
     return keyBetween(null, this.tasksIn(listId).open[0]?.order ?? null);
   }
@@ -484,6 +570,7 @@ export class TodoStore {
           myDayOrder: isOrderKey(f.myDayOrder) ? f.myDayOrder : null,
           dueDate: isDate(f.dueDate) ? f.dueDate : null,
           reminder: isTime(f.reminder) ? f.reminder : null,
+          repeat: readRepeat(f.repeat),
           order: orderOf(f.order),
           createdAt: timeOf(f.createdAt),
           steps: [],

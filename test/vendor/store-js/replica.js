@@ -14,7 +14,7 @@
 // - `stored()` returns everything, for sending a complete copy.
 // - `getMeta()` / `setMeta()` give it somewhere to keep its own state.
 
-import { Clock } from './hlc.js';
+import { Clock, floorStamp } from './hlc.js';
 import { isRecord, mergeRecord, sameValue } from './record.js';
 import { newId } from './ids.js';
 
@@ -73,21 +73,30 @@ export class Replica {
   // Local write. `changes` is a list of { id, type, fields }; all of them get
   // the same stamp, so one user action is one point in time. Fields whose value
   // would not change are skipped. Returns the ids actually changed.
+  //
+  // A change marked `provisional: true` is stamped instead with this node's
+  // floor stamp (time 0), so that any real write to those fields, from any
+  // device, wins over it, and it changes only fields that have no stamp yet
+  // or a lower one. It is for records that more than one device may create
+  // with the same id (the next occurrence of a repeating task): whichever
+  // device creates it, an edit made to it since on another device stands.
   commit(changes) {
     const stamp = this.clock.next();
+    const floor = floorStamp(this.clock.nodeId);
     const written = [];
-    for (const { id, type, fields } of changes) {
+    for (const { id, type, fields, provisional = false } of changes) {
       const current = this.records.get(id);
       if (current && current.type !== type) throw new Error(`Record ${id} is a ${current.type}, not a ${type}`);
       let next = null;
       for (const [field, value] of Object.entries(fields)) {
         if (value === undefined) throw new TypeError(`Field ${field} is undefined; use null to clear a field`);
-        if (current && field in current.s && sameValue(current.f[field], value)) continue;
+        if (provisional ? current && field in current.s && current.s[field] >= floor
+          : current && field in current.s && sameValue(current.f[field], value)) continue;
         next ??= current
           ? { id, type, f: { ...current.f }, s: { ...current.s } }
           : { id, type, f: {}, s: {} };
         next.f[field] = value;
-        next.s[field] = stamp;
+        next.s[field] = provisional ? floor : stamp;
       }
       if (next) {
         this.records.set(id, next);
