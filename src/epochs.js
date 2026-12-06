@@ -11,7 +11,7 @@
 // belong, with their public keys, and holds that epoch's secret wrapped to
 // each of them and to the recovery key. Its bytes are:
 //
-//   'TDE' | signature (64 bytes) | JSON
+//   'TDE' | signature (96 bytes) | JSON
 //
 // There is no version byte outside the signature: anything that could be
 // changed without the recovery key could be used to stall every device. The
@@ -44,10 +44,9 @@
 
 import { utf8, fromUtf8, hex, concat, toBase64Url, fromBase64Url } from './bytes.js';
 import { seal, open, deriveKeys } from './crypto.js';
-import { sign, verify, wrapSecret, wrapForRecovery, generateSigningKey } from './keys.js';
+import { sign, verify, wrapSecret, wrapForRecovery, generateSigningKey, SIGNATURE_BYTES } from './keys.js';
 
 const MAGIC = utf8('TDE');
-const SIGNATURE_BYTES = 64;
 const RECORD_VERSION = 1;
 export const VAULT_FORMAT = 1;
 

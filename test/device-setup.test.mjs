@@ -57,7 +57,7 @@ async function household(names) {
 test('a setup code carries the storage and an invitation to another device', async () => {
   const { devices: [phone], kit, ...p } = await household(['Phone']);
   const code = await phone.device.setupCode();
-  assert.match(code, /^todo-alternative-sync-2\.[A-Za-z0-9_-]+$/);
+  assert.match(code, /^todo-alternative-sync-3\.[A-Za-z0-9_-]+$/);
   const { storage, setup } = decodeSetup(`  ${code.slice(0, 50)}\n${code.slice(50)} `);
   assert.deepEqual(storage, { endpoint: 'https://storage.test', region: 'eu-west-1', bucket: 'bucket', prefix: 'user', accessKeyId: 'old-key', secretAccessKey: 'old-secret', addressing: 'virtual' });
   assert.deepEqual(Object.keys(setup), ['recoveryPublicKey', 'epoch', 'secret', 'invite']);
@@ -71,18 +71,20 @@ test('a setup code carries the storage and an invitation to another device', asy
 
   assert.throws(() => decodeSetup('hello'), /not a setup code/);
   assert.throws(() => decodeSetup(code.slice(0, -7)), /incomplete or damaged/);
-  assert.throws(() => decodeSetup(code.replace('sync-2.', 'sync-3.')), /newer version/);
+  assert.throws(() => decodeSetup(code.replace('sync-3.', 'sync-4.')), /newer version/);
   assert.throws(() => decodeSetup(kit), /recovery kit, not a setup code/);
   const old = `todo-alternative-sync-1.${toBase64Url(utf8(JSON.stringify({ ...STORAGE, secret: generateSecret() })))}`;
   assert.throws(() => decodeSetup(old), /older version/);
-  const without = (field) => `todo-alternative-sync-2.${toBase64Url(utf8(JSON.stringify({ storage, ...setup, [field]: undefined })))}`;
+  assert.throws(() => decodeSetup(code.replace('sync-3.', 'sync-2.')), /older version/, 'from when the keys were on P-256');
+  assert.throws(() => decodeSetup(kit.replace('recovery-2.', 'recovery-1.')), /recovery kit, not a setup code/);
+  const without = (field) => `todo-alternative-sync-3.${toBase64Url(utf8(JSON.stringify({ storage, ...setup, [field]: undefined })))}`;
   for (const field of ['recoveryPublicKey', 'epoch', 'secret', 'invite']) assert.throws(() => decodeSetup(without(field)), /incomplete or damaged/, field);
-  assert.throws(() => decodeSetup(`todo-alternative-sync-2.${toBase64Url(utf8(JSON.stringify({ storage: { ...storage, bucket: '' }, ...setup })))}`), /bucket/);
+  assert.throws(() => decodeSetup(`todo-alternative-sync-3.${toBase64Url(utf8(JSON.stringify({ storage: { ...storage, bucket: '' }, ...setup })))}`), /bucket/);
 });
 
 test('a recovery kit gets back in on a new device', async () => {
   const { devices: [phone], kit, ...p } = await household(['Phone']);
-  assert.match(kit, /^todo-alternative-recovery-1\.[A-Za-z0-9_-]+$/);
+  assert.match(kit, /^todo-alternative-recovery-2\.[A-Za-z0-9_-]+$/);
   const { storage, recovery } = decodeRecoveryKit(` ${kit}\n`);
   assert.equal(storage.bucket, 'bucket');
   assert.deepEqual(Object.keys(recovery), ['signingKey', 'publicKey', 'unlock']);
@@ -93,9 +95,10 @@ test('a recovery kit gets back in on a new device', async () => {
   assert.throws(() => decodeRecoveryKit('hello'), /not a recovery kit/);
   const code = await phone.device.setupCode();
   assert.throws(() => decodeRecoveryKit(code), /setup code, not a recovery kit/);
-  assert.throws(() => decodeRecoveryKit(kit.replace('recovery-1.', 'recovery-2.')), /newer version/);
+  assert.throws(() => decodeRecoveryKit(kit.replace('recovery-2.', 'recovery-3.')), /newer version/);
+  assert.throws(() => decodeRecoveryKit(kit.replace('recovery-2.', 'recovery-1.')), /older version/, 'from when the keys were on P-256');
   assert.throws(() => decodeRecoveryKit(kit.slice(0, -5)), /incomplete or damaged/);
-  assert.throws(() => decodeRecoveryKit(`todo-alternative-recovery-1.${toBase64Url(utf8(JSON.stringify({ storage, recovery: { ...recovery, unlock: '' } })))}`), /incomplete or damaged/);
+  assert.throws(() => decodeRecoveryKit(`todo-alternative-recovery-2.${toBase64Url(utf8(JSON.stringify({ storage, recovery: { ...recovery, unlock: '' } })))}`), /incomplete or damaged/);
 });
 
 test('new storage credentials are passed on to the other devices', async () => {
@@ -279,4 +282,19 @@ test('passed-on credentials deleted from the storage are put back', async () => 
   assert.ok(objects.objects.has(key));
   await tablet.sync();
   assert.deepEqual((await state(tablet)).credentials, NEW);
+});
+
+test('a device set up when the keys were on P-256 is as if never set up', async () => {
+  const p = provider();
+  const phone = await makeDevice(p, 'Phone');
+  const p256 = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const recoveryPublicKey = toBase64Url(new Uint8Array(await crypto.subtle.exportKey('raw', p256.publicKey)));
+  await phone.store.replica.setMeta('sync.device', { rootId: '0'.repeat(32), recoveryPublicKey, name: 'Phone', epoch: { tail: '0000000001-00000000000000aa', secret: generateSecret(), bytes: '' } });
+
+  assert.equal((await phone.device.status()).setUp, false);
+  await assert.rejects(phone.sync(), (err) => err instanceof MembershipError && err.reason === 'not-set-up');
+  // Setting up afresh replaces what was there.
+  await phone.device.setUp({ name: 'Phone' });
+  assert.equal((await phone.device.status()).setUp, true);
+  await phone.sync();
 });
