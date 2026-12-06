@@ -3,39 +3,44 @@
 //
 // - Each device has two key pairs, whose private halves stay on the device
 //   and cannot be read out, and whose public halves are published. One (ECDH
-//   P-256) is for agreeing keys: a secret is delivered to a device by
-//   wrapping it to the public half. The other (ECDSA P-256) is for signing:
+//   P-384) is for agreeing keys: a secret is delivered to a device by
+//   wrapping it to the public half. The other (ECDSA P-384) is for signing:
 //   a device vouches with it for the devices it invites.
 // - The recovery key, which the user keeps off every device, is the only
 //   authority over which devices belong. It has two parts: a signing key
-//   (ECDSA P-256), whose public half every device pins, and an unlock secret
+//   (ECDSA P-384), whose public half every device pins, and an unlock secret
 //   (32 random bytes), to which each secret is also wrapped so that the
 //   recovery key alone can get back in.
 //
 // A secret wrapped to a device is:
 //
-//   one-off public key (65 bytes) | nonce (12 bytes) | ciphertext and tag (48 bytes)
+//   one-off public key (97 bytes) | nonce (12 bytes) | ciphertext and tag (48 bytes)
 //
 // and wrapped to the unlock secret, the same without the public key. Each is
 // bound to a `context`, text saying what the secret is for (which epoch,
 // which device), so that it cannot be passed off as another.
 //
 // Keys and wrapped secrets are text (base64url) outside this file. Public
-// keys are the 65-byte uncompressed point.
+// keys are the 97-byte uncompressed point. Signatures are ECDSA with
+// SHA-384, 96 bytes.
+//
+// The curve was P-256 until December 2026 (the overview repository's
+// docs/decisions.md, decision 26). Nothing made then is read now.
 //
 // Uses only the Web Crypto API.
 
 import { utf8, hex, concat, toBase64Url, fromBase64Url } from './bytes.js';
 
-const CURVE = 'P-256';
+const CURVE = 'P-384';
 const ECDH = { name: 'ECDH', namedCurve: CURVE };
 const ECDSA = { name: 'ECDSA', namedCurve: CURVE };
-const SIGN = { name: 'ECDSA', hash: 'SHA-256' };
+const SIGN = { name: 'ECDSA', hash: 'SHA-384' };
 const SALT = utf8('todo-alternative/v1');
 const SECRET_BYTES = 32;
-const PUBLIC_BYTES = 65;
+export const PUBLIC_BYTES = 97;
 const NONCE_BYTES = 12;
-const SIGNATURE_BYTES = 64;
+export const SIGNATURE_BYTES = 96;
+const SHARED_BITS = 384;
 
 export class KeyError extends Error {
   constructor(message) {
@@ -53,6 +58,16 @@ function bytesOf(text, length, what) {
   }
   if (length !== null && bytes.length !== length) throw new KeyError(`${what} is damaged`);
   return bytes;
+}
+
+// Whether this text has the size of a public key. Not whether it is a point
+// on the curve: for telling keys of this kind from those of an earlier one.
+export function isPublicKey(text) {
+  try {
+    return typeof text === 'string' && fromBase64Url(text).length === PUBLIC_BYTES;
+  } catch {
+    return false;
+  }
 }
 
 async function publicKey(text, algorithm, usages) {
@@ -104,7 +119,7 @@ export async function generateDeviceKey({ extractable = false } = {}) {
 
 // The key both sides derive: from the shared value, bound to both public keys.
 async function sharedKey(privateKey, theirPublic, oneOffPublic, devicePublic) {
-  const shared = await crypto.subtle.deriveBits({ name: 'ECDH', public: theirPublic }, privateKey, 256);
+  const shared = await crypto.subtle.deriveBits({ name: 'ECDH', public: theirPublic }, privateKey, SHARED_BITS);
   return wrappingKey(shared, concat(utf8('secret-wrap'), oneOffPublic, devicePublic));
 }
 
@@ -136,7 +151,7 @@ export async function generateSigningKey() {
 }
 
 // signingKey: a device's signKey, or a signing key as text.
-// -> signature, 64 bytes. Throws KeyError if the signing key is not one.
+// -> signature, 96 bytes. Throws KeyError if the signing key is not one.
 export async function sign(signingKey, bytes) {
   let key = signingKey;
   if (typeof signingKey === 'string') {

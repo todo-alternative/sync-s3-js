@@ -59,7 +59,7 @@
 import { toBase64Url, fromBase64Url, utf8, fromUtf8 } from './bytes.js';
 import { generateSecret, isSecret, deriveKeys, seal, open } from './crypto.js';
 import { encodeSetup, encodeRecoveryKit } from './config.js';
-import { generateDeviceKey, generateRecoveryKey, rootId as rootIdOf, unwrapSecret, unwrapForRecovery, sign, verify, KeyError } from './keys.js';
+import { generateDeviceKey, generateRecoveryKey, rootId as rootIdOf, unwrapSecret, unwrapForRecovery, sign, verify, isPublicKey, KeyError } from './keys.js';
 import {
   EPOCH_RE, DEVICE_RE, newEpochTail, epochName, entryName, makeEpochRecord, readEpochRecord, epochDeviceInfo, makeInvite, makeDeviceEntry, readDeviceEntry, resolveDevices,
 } from './epochs.js';
@@ -128,8 +128,12 @@ export class DeviceSync {
   // set up with, and only for those. If we have been given others since (a
   // device locked out of the storage is given new storage details), those
   // are the ones to use.
+  //
+  // A state from when the keys were on another curve is as good as none:
+  // nothing made with those keys is read now, so sync is to be set up afresh.
   async _load() {
-    const state = await this.replica.getMeta(STATE_KEY);
+    let state = await this.replica.getMeta(STATE_KEY);
+    if (state && !isPublicKey(state.recoveryPublicKey)) state = null;
     if (state?.credentials && state.credentialsFor !== JSON.stringify(this.credentials)) Object.assign(state, { credentials: null, superseded: [] });
     this._use(state?.credentials ?? this.credentials);
     return state;

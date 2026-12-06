@@ -21,8 +21,8 @@ test('device keys are not exportable, unless asked for (the command-line client)
 
   // Written out as JWK and imported again, the keys still work.
   const kept = await generateDeviceKey({ extractable: true });
-  const ECDH = { name: 'ECDH', namedCurve: 'P-256' };
-  const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' };
+  const ECDH = { name: 'ECDH', namedCurve: 'P-384' };
+  const ECDSA = { name: 'ECDSA', namedCurve: 'P-384' };
   const again = {
     ...kept,
     agreeKey: await crypto.subtle.importKey('jwk', await crypto.subtle.exportKey('jwk', kept.agreeKey), ECDH, true, ['deriveBits']),
@@ -37,9 +37,9 @@ test('device keys are not exportable, unless asked for (the command-line client)
 test('a secret wrapped to a device is read only by that device, in that context', async () => {
   const device = await generateDeviceKey();
   const secret = generateSecret();
-  assert.equal(fromBase64Url(device.agree).length, 65);
+  assert.equal(fromBase64Url(device.agree).length, 97);
   const wrapped = await wrapSecret(device.agree, 'root/0000000002/device-a', secret);
-  assert.equal(fromBase64Url(wrapped).length, 65 + 12 + 32 + 16);
+  assert.equal(fromBase64Url(wrapped).length, 97 + 12 + 32 + 16);
   assert.equal(await unwrapSecret(device, 'root/0000000002/device-a', wrapped), secret);
   // What comes out is usable as a vault secret.
   assert.match((await deriveKeys(await unwrapSecret(device, 'root/0000000002/device-a', wrapped))).vaultId, /^[0-9a-f]{32}$/);
@@ -72,7 +72,7 @@ test('wrapping refuses what is not a public key or not a secret', async () => {
   const device = await generateDeviceKey();
   const secret = generateSecret();
   await assert.rejects(wrapSecret('AAAA', 'c', secret), KeyError);
-  await assert.rejects(wrapSecret(toBase64Url(new Uint8Array(65)), 'c', secret), KeyError, 'not a point on the curve');
+  await assert.rejects(wrapSecret(toBase64Url(new Uint8Array(97)), 'c', secret), KeyError, 'not a point on the curve');
   await assert.rejects(wrapSecret(device.agree, 'c', 'short'), KeyError);
   await assert.rejects(wrapSecret(null, 'c', secret), KeyError);
 });
@@ -81,7 +81,7 @@ test('the recovery key signs, and its public half verifies', async () => {
   const recovery = await generateRecoveryKey();
   const record = utf8('{"epoch":2}');
   const signature = await sign(recovery.signingKey, record);
-  assert.equal(signature.length, 64);
+  assert.equal(signature.length, 96);
   assert.equal(await verify(recovery.publicKey, signature, record), true);
   assert.equal(await verify(recovery.publicKey, signature, utf8('{"epoch":3}')), false, 'other content');
   const altered = Uint8Array.from(signature);

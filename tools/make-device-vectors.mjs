@@ -32,8 +32,8 @@ import { MemoryBackend } from '../test/vendor/store-js/backends/memory.js';
 const root = fileURLToPath(new URL('..', import.meta.url));
 export const file = join(root, 'vectors', 'devices.json');
 
-const ECDH = { name: 'ECDH', namedCurve: 'P-256' };
-const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' };
+const ECDH = { name: 'ECDH', namedCurve: 'P-384' };
+const ECDSA = { name: 'ECDSA', namedCurve: 'P-384' };
 const b64 = (bytes) => toBase64Url(new Uint8Array(bytes));
 const PREFIX = 'folder/';
 const NOW = Date.UTC(2026, 11, 3, 9);
@@ -74,7 +74,8 @@ function der(signature) {
     if (b[0] >= 0x80) b = [0, ...b];
     return [0x02, b.length, ...b];
   };
-  const body = [...int(signature.subarray(0, 32)), ...int(signature.subarray(32))];
+  const half = signature.length / 2;
+  const body = [...int(signature.subarray(0, half)), ...int(signature.subarray(half))];
   return new Uint8Array([0x30, body.length, ...body]);
 }
 
@@ -105,9 +106,9 @@ async function build() {
     { name: 'the bytes were changed', publicKey: recovery.publicKey, bytes: hex(flipped(message, 3)), signature: b64(signature), valid: false },
     { name: 'the signature was changed', publicKey: recovery.publicKey, bytes: hex(message), signature: b64(flipped(signature, 40)), valid: false },
     { name: 'another key', publicKey: other.publicKey, bytes: hex(message), signature: b64(signature), valid: false },
-    { name: 'a byte short', publicKey: recovery.publicKey, bytes: hex(message), signature: b64(signature.subarray(0, 63)), valid: false },
+    { name: 'a byte short', publicKey: recovery.publicKey, bytes: hex(message), signature: b64(signature.subarray(0, 95)), valid: false },
     { name: 'DER, not r|s', publicKey: recovery.publicKey, bytes: hex(message), signature: b64(der(signature)), valid: false },
-    { name: 'not a public key', publicKey: b64(new Uint8Array(65).fill(4)), bytes: hex(message), signature: b64(signature), valid: false },
+    { name: 'not a public key', publicKey: b64(new Uint8Array(97).fill(4)), bytes: hex(message), signature: b64(signature), valid: false },
   ];
 
   // --- Secrets wrapped to a device, and to the recovery key ---
@@ -115,13 +116,13 @@ async function build() {
   const context = `${rootId}/epochs/0000000001-00000000000000aa/${Laptop.id}`;
   const wrapped = await wrapSecret(Laptop.agree, context, secret1);
   const wrappedBytes = fromBase64Url(wrapped);
-  const oneOff = wrappedBytes.subarray(0, 65);
+  const oneOff = wrappedBytes.subarray(0, 97);
   const laptopAgree = await crypto.subtle.importKey('pkcs8', fromBase64Url(Laptop.agreePrivate), ECDH, false, ['deriveBits']);
-  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: await crypto.subtle.importKey('raw', oneOff, ECDH, false, []) }, laptopAgree, 256));
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: await crypto.subtle.importKey('raw', oneOff, ECDH, false, []) }, laptopAgree, 384));
   const wraps = [
     {
       name: 'good', device: 'Laptop', context, wrapped, secret: secret1,
-      steps: { oneOffPublicKey: hex(oneOff), nonce: hex(wrappedBytes.subarray(65, 77)), shared: hex(shared), wrappingKey: hex(await hkdf(shared, concat(utf8('secret-wrap'), oneOff, fromBase64Url(Laptop.agree)))) },
+      steps: { oneOffPublicKey: hex(oneOff), nonce: hex(wrappedBytes.subarray(97, 109)), shared: hex(shared), wrappingKey: hex(await hkdf(shared, concat(utf8('secret-wrap'), oneOff, fromBase64Url(Laptop.agree)))) },
     },
     { name: 'for another purpose', device: 'Laptop', context: `${context}x`, wrapped, secret: null },
     { name: 'for another device', device: 'Phone', context, wrapped, secret: null },
@@ -150,7 +151,7 @@ async function build() {
   // Genuine, but saying things this version does not know.
   const strange = async (tail, change) => {
     const made = await makeEpochRecord({ rootId, tail, recovery, devices: [pub(Laptop)], secret: secret2 });
-    const body = utf8(JSON.stringify({ ...JSON.parse(fromUtf8(made.subarray(67))), ...change }));
+    const body = utf8(JSON.stringify({ ...JSON.parse(fromUtf8(made.subarray(3 + 96))), ...change }));
     return concat(utf8('TDE'), await sign(recovery.signingKey, concat(utf8(`epoch\n${epochName(rootId, tail)}\n`), body)), body);
   };
   const newerRecord = await strange(tail3, { v: 2 });
@@ -234,22 +235,24 @@ async function build() {
       { name: 'good', text: code, storage, setup },
       { name: 'wrapped over lines when pasted', text: ` ${wrapLines(code)}\n`, storage, setup },
       { name: 'the older kind', text: packed('todo-alternative-sync-1.', { ...storage, secret: secret1 }), error: 'This setup code was made by an older version of the app, which this one cannot sync with. Update that device and set sync up again.' },
-      { name: 'a newer kind', text: code.replace('sync-2.', 'sync-3.'), error: 'This setup code was made by a newer version of the app. Update this device first.' },
+      { name: 'the kind with keys on P-256', text: code.replace('sync-3.', 'sync-2.'), error: 'This setup code was made by an older version of the app, which this one cannot sync with. Update that device and set sync up again.' },
+      { name: 'a newer kind', text: code.replace('sync-3.', 'sync-4.'), error: 'This setup code was made by a newer version of the app. Update this device first.' },
       { name: 'a recovery kit', text: kit, error: 'That is a recovery kit, not a setup code. Use it under "Recover" instead.' },
       { name: 'something else', text: 'hello', error: 'That is not a setup code' },
       { name: 'cut short', text: code.slice(0, -30), error: 'The code is incomplete or damaged' },
-      { name: 'no invitation', text: packed('todo-alternative-sync-2.', { storage, recoveryPublicKey: recovery.publicKey, epoch: tail1, secret: secret1 }), error: 'The code is incomplete or damaged' },
-      { name: 'a secret of the wrong length', text: packed('todo-alternative-sync-2.', { storage, ...setup, secret: secret1.slice(4) }), error: 'The code is incomplete or damaged' },
-      { name: 'no bucket', text: packed('todo-alternative-sync-2.', { storage: { ...storage, bucket: '' }, ...setup }), error: 'Enter the bucket name' },
+      { name: 'no invitation', text: packed('todo-alternative-sync-3.', { storage, recoveryPublicKey: recovery.publicKey, epoch: tail1, secret: secret1 }), error: 'The code is incomplete or damaged' },
+      { name: 'a secret of the wrong length', text: packed('todo-alternative-sync-3.', { storage, ...setup, secret: secret1.slice(4) }), error: 'The code is incomplete or damaged' },
+      { name: 'no bucket', text: packed('todo-alternative-sync-3.', { storage: { ...storage, bucket: '' }, ...setup }), error: 'Enter the bucket name' },
     ],
     recoveryKit: [
       { name: 'good', text: kit, storage, recovery },
       { name: 'wrapped over lines when pasted', text: wrapLines(kit), storage, recovery },
       { name: 'a setup code', text: code, error: 'That is a setup code, not a recovery kit.' },
-      { name: 'a newer kind', text: kit.replace('recovery-1.', 'recovery-2.'), error: 'This recovery kit was made by a newer version of the app. Update this device first.' },
+      { name: 'the older kind', text: kit.replace('recovery-2.', 'recovery-1.'), error: 'This recovery kit was made by an older version of the app, which this one cannot sync with. Set sync up again and keep the new recovery kit.' },
+      { name: 'a newer kind', text: kit.replace('recovery-2.', 'recovery-3.'), error: 'This recovery kit was made by a newer version of the app. Update this device first.' },
       { name: 'something else', text: 'hello', error: 'That is not a recovery kit' },
       { name: 'cut short', text: kit.slice(0, -30), error: 'The code is incomplete or damaged' },
-      { name: 'no unlock secret', text: packed('todo-alternative-recovery-1.', { storage, recovery: { signingKey: recovery.signingKey, publicKey: recovery.publicKey } }), error: 'The code is incomplete or damaged' },
+      { name: 'no unlock secret', text: packed('todo-alternative-recovery-2.', { storage, recovery: { signingKey: recovery.signingKey, publicKey: recovery.publicKey } }), error: 'The code is incomplete or damaged' },
     ],
   };
 
@@ -298,7 +301,7 @@ async function build() {
     about: [
       'Test vectors for todo-alternative: device keys, the recovery key, epoch records, invitations and device entries, setup codes and recovery kits (docs/formats.md, section 13).',
       'These go one way. Signatures and wrapped secrets are random, so a port cannot reproduce the bytes here; it must read every case as given. They were made once by tools/make-device-vectors.mjs and are not made again unless a format changes.',
-      'All keys, secrets, signatures and stored bytes are base64url without padding unless called hex. Private keys are PKCS #8; public keys are the 65-byte uncompressed point. The private keys here were made for these vectors and protect nothing.',
+      'All keys, secrets, signatures and stored bytes are base64url without padding unless called hex. Private keys are PKCS #8; public keys are the 97-byte uncompressed point. The private keys here were made for these vectors and protect nothing.',
       'signatures: verify `signature` over `bytes` (hex) with `publicKey`; the result is `valid`. Never an error.',
       'wraps: unwrap `wrapped` with the named device\'s agreement key and `context`; the result is `secret`, or a failure where it is null. `steps` gives the values in between.',
       'recoveryWraps: the same with the recovery key\'s `unlock`.',

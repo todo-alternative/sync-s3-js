@@ -16,10 +16,14 @@
 import { utf8, fromUtf8, toBase64Url, fromBase64Url } from './bytes.js';
 import { isSecret } from './crypto.js';
 
-// Setup codes from before devices had keys of their own. They are refused.
-const OLD_PREFIX = 'todo-alternative-sync-1.';
-const SETUP_PREFIX = 'todo-alternative-sync-2.';
-const KIT_PREFIX = 'todo-alternative-recovery-1.';
+// Setup codes from before devices had keys of their own (1), and setup codes
+// and recovery kits from when the keys were on P-256 (2 and 1). They are
+// refused.
+const OLD_PREFIXES = ['todo-alternative-sync-1.', 'todo-alternative-sync-2.'];
+const OLD_KIT_PREFIX = 'todo-alternative-recovery-1.';
+const SETUP_PREFIX = 'todo-alternative-sync-3.';
+const KIT_PREFIX = 'todo-alternative-recovery-2.';
+const anyKit = (code) => /^todo-alternative-recovery-\d+\./.test(code);
 
 const clean = (v) => (typeof v === 'string' ? v.trim() : '');
 
@@ -80,8 +84,8 @@ export function encodeSetup({ storage, setup }) {
 // DeviceSync.join() to say.
 export function decodeSetup(input) {
   const code = clean(input).replace(/\s+/g, '');
-  if (code.startsWith(KIT_PREFIX)) throw new Error('That is a recovery kit, not a setup code. Use it under "Recover" instead.');
-  if (code.startsWith(OLD_PREFIX)) throw new Error('This setup code was made by an older version of the app, which this one cannot sync with. Update that device and set sync up again.');
+  if (anyKit(code)) throw new Error('That is a recovery kit, not a setup code. Use it under "Recover" instead.');
+  if (OLD_PREFIXES.some((p) => code.startsWith(p))) throw new Error('This setup code was made by an older version of the app, which this one cannot sync with. Update that device and set sync up again.');
   if (!code.startsWith(SETUP_PREFIX)) {
     throw new Error(/^todo-alternative-sync-\d+\./.test(code)
       ? 'This setup code was made by a newer version of the app. Update this device first.'
@@ -107,8 +111,9 @@ export function encodeRecoveryKit({ storage, recovery }) {
 export function decodeRecoveryKit(input) {
   const code = clean(input).replace(/\s+/g, '');
   if (/^todo-alternative-sync-\d+\./.test(code)) throw new Error('That is a setup code, not a recovery kit.');
+  if (code.startsWith(OLD_KIT_PREFIX)) throw new Error('This recovery kit was made by an older version of the app, which this one cannot sync with. Set sync up again and keep the new recovery kit.');
   if (!code.startsWith(KIT_PREFIX)) {
-    throw new Error(/^todo-alternative-recovery-\d+\./.test(code)
+    throw new Error(anyKit(code)
       ? 'This recovery kit was made by a newer version of the app. Update this device first.'
       : 'That is not a recovery kit');
   }
