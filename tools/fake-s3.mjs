@@ -22,6 +22,7 @@ const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 // a test may change (push a new access key, remove an old one).
 export async function startFakeS3({ port = 0, pageSize = 1000, credentials = null, sign = null } = {}) {
   const buckets = new Map();
+  const modified = new Map(); // 'bucket/key' -> when it was last put
   const requests = [];
   const accepted = credentials ? [credentials].flat() : [];
 
@@ -90,13 +91,14 @@ export async function startFakeS3({ port = 0, pageSize = 1000, credentials = nul
       return send(200, `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>${xml(bucket)}</Name><Prefix>${xml(prefix)}</Prefix>`
         + `<KeyCount>${page.length}</KeyCount><MaxKeys>${limit}</MaxKeys><IsTruncated>${truncated}</IsTruncated>`
         + (truncated ? `<NextContinuationToken>${xml(page.at(-1)[0])}</NextContinuationToken>` : '')
-        + page.filter(([, isPrefix]) => !isPrefix).map(([k]) => `<Contents><Key>${xml(k)}</Key><Size>${objects.get(k).length}</Size></Contents>`).join('')
+        + page.filter(([, isPrefix]) => !isPrefix).map(([k]) => `<Contents><Key>${xml(k)}</Key><LastModified>${new Date(modified.get(`${bucket}/${k}`) ?? 0).toISOString()}</LastModified><Size>${objects.get(k).length}</Size></Contents>`).join('')
         + page.filter(([, isPrefix]) => isPrefix).map(([p]) => `<CommonPrefixes><Prefix>${xml(p)}</Prefix></CommonPrefixes>`).join('')
         + '</ListBucketResult>');
     }
 
     if (req.method === 'PUT') {
       objects.set(key, body);
+      modified.set(`${bucket}/${key}`, Date.now());
       return send(200);
     }
     if (req.method === 'GET' || req.method === 'HEAD') {

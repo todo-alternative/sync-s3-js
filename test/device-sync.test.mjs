@@ -407,3 +407,59 @@ test('a device that leaves forgets the others, and can join again', async () => 
   await settle([phone, laptop]);
   assert.equal(contents(phone), contents(laptop));
 });
+
+test('inspect: what a device has on record and what is in the storage, changing nothing', async () => {
+  const { objects, devices: [phone, laptop], rootId, recovery } = await household(['Phone', 'Laptop']);
+  const vault = await vaultOf(phone);
+  laptop.store.addTask({ title: 'not yet sent' });
+
+  const fresh = await makeDevice({ objects, clock: { t: 0 }, name: 'New' });
+  assert.deepEqual(await fresh.device.inspect({ inventory: true }), await fresh.device.status(), 'a device that is not set up has nothing more to show');
+
+  const before = { requests: objects.requests, keys: [...objects.objects.keys()].join(), state: JSON.stringify([await state(laptop), await laptop.store.replica.getMeta('sync.state')]) };
+  const local = await laptop.device.inspect();
+  assert.equal(objects.requests, before.requests, 'without the inventory, the storage is not asked anything');
+  assert.deepEqual({ ...local, cursors: null }, {
+    ...(await laptop.device.status()),
+    where: 'https://storage.test/bucket/user/', root: `${PREFIX}${rootId}/`, vault,
+    seq: 1, since: local.since, compactAfter: 200, cursors: null, retry: [], ignored: [], outbox: 1, complete: true, inventory: null,
+  });
+  assert.deepEqual(local.cursors, { [phone.id]: 1 });
+
+  // Junk the laptop cannot read, an old vault left behind, and something that is not sync's at all.
+  objects.objects.set(`${vault}${phone.id}/0000000007`, utf8('junk'));
+  objects.objects.set(`${vault}stray`, utf8('12345'));
+  objects.objects.set(`${PREFIX}${'ab'.repeat(16)}/${phone.id}/0000000001`, utf8('old vault'));
+  objects.objects.set(`${PREFIX}photos/cat.jpg`, utf8('not ours'));
+  await laptop.sync();
+  const size = (prefix) => under(objects, prefix).reduce((n, k) => n + objects.objects.get(k).length, 0);
+  const requests = objects.requests;
+  const keys = [...objects.objects.keys()].join();
+  const { inventory, retry, cursors, outbox } = await laptop.device.inspect({ inventory: true });
+  assert.equal(keys, [...objects.objects.keys()].join(), 'nothing is written or deleted');
+  assert.equal(objects.requests, requests + 4, 'four listings: the vault, the root, the folder, and the old vault');
+  assert.equal(outbox, 0);
+  assert.deepEqual(cursors, { [phone.id]: 1 }, 'the cursor has not moved to the junk');
+  assert.deepEqual(retry.map((r) => [r.key, r.tries]), [[`${vault}${phone.id}/0000000007`, 1]]);
+  assert.deepEqual(inventory.devices.map((d) => [d.id, d.objects, d.first, d.last, d.bytes]).sort(), [
+    [phone.id, 2, 1, 7, size(`${vault}${phone.id}/`)],
+    [laptop.id, 2, 1, 2, size(`${vault}${laptop.id}/`)],
+  ].sort());
+  assert.ok(inventory.devices.every((d) => typeof d.lastModified === 'number'));
+  assert.deepEqual(inventory.other, { objects: 1, bytes: 5 });
+  assert.deepEqual(inventory.membership, { objects: 2, bytes: size(`${PREFIX}${rootId}/`) });
+  assert.deepEqual(inventory.elsewhere, [{ folder: `${PREFIX}${'ab'.repeat(16)}/`, objects: 1, bytes: 9 }]);
+
+  // Nothing in it gives the vault away.
+  const shown = JSON.stringify(await laptop.device.inspect({ inventory: true }));
+  const kept = await state(laptop);
+  for (const secret of [kept.epoch.secret, recovery.unlock, recovery.signingKey]) assert.ok(!shown.includes(secret));
+
+  // A store that lists names only: counts, and sizes unknown.
+  const plain = { list: async (o) => (({ keys, prefixes }) => ({ keys, prefixes }))(await objects.list({ ...o, details: false })) };
+  const bare = new DeviceSync({ replica: laptop.store.replica, objects: plain, prefix: PREFIX, where: 'https://storage.test/bucket/user/' });
+  const unsized = (await bare.inspect({ inventory: true })).inventory;
+  assert.deepEqual(unsized.membership, { objects: 2, bytes: null });
+  assert.deepEqual(unsized.devices.map((d) => [d.objects, d.bytes, d.lastModified]), [[2, null, null], [2, null, null]]);
+  assert.equal((await bare.inspect()).complete, null, 'no round has run on this one');
+});

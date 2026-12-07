@@ -39,6 +39,7 @@ const code = await device.setupCode();          // one line of text, for one oth
 //        await createDeviceSync({ replica, storage }).join(setup, { name: 'Phone' });
 
 await device.devices();                         // [{ id, name, addedAt, listed, via, self }]
+await device.inspect({ inventory: true });      // how sync is getting on, for showing to the curious
 // Remove a device: keep the others. Needs the recovery kit.
 await device.replaceSecret({ recovery: decodeRecoveryKit(kit).recovery, keep: [/* device ids */] });
 await device.changeCredentials({ accessKeyId: '…', secretAccessKey: '…' });   // then delete the old key
@@ -49,6 +50,13 @@ A device's private keys cannot be exported, and are kept as `CryptoKey`
 objects (IndexedDB stores them as they are). A program with nowhere to keep
 one passes `extractableKeys: true` to `createDeviceSync`, and stores them
 itself, as JWK; the command-line client does this.
+
+`inspect()` describes what the device has on record (cursors, the outbox,
+objects being retried, how near the next compaction is) and, with
+`inventory`, what a listing finds in the storage: objects and bytes for each
+device's folder, and anything left over. It changes nothing and returns no
+secrets. It is for showing to people; what it returns may change with the
+engine, so do not build on it.
 
 Every call on a device must run under the lock that `sync()` runs under,
 where browser tabs share the replica's storage. `MembershipError.reason` says

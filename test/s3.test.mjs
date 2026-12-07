@@ -74,6 +74,12 @@ test('client: listing, across pages', () => withServer({ pageSize: 3 }, async (s
   assert.deepEqual((await s3.list({ prefix: 'v/d1/', startAfter: 'v/d1/0000000010' })).keys, []);
   assert.equal((await s3.list({ prefix: 'many/' })).keys.length, 8);
   assert.deepEqual(await s3.list({ prefix: 'nothing/' }), { keys: [], prefixes: [] });
+  const before = Date.now() - 5000;
+  const detailed = await s3.list({ prefix: 'v/d', details: true });
+  assert.deepEqual(detailed.keys, ['v/d1/0000000001', 'v/d1/0000000002', 'v/d1/0000000010', 'v/d2/0000000001']);
+  assert.deepEqual(detailed.objects.map((o) => [o.key, o.size]), detailed.keys.map((k) => [k, k.length]));
+  assert.ok(detailed.objects.every((o) => o.lastModified > before && o.lastModified <= Date.now() + 5000));
+  assert.deepEqual((await s3.list({ prefix: 'v/', delimiter: '/', details: true })).objects.map((o) => o.key), ['v/top']);
   assert.ok(server.requests.filter((r) => r.query.includes('continuation-token')).length >= 3, 'paging was exercised');
 }));
 

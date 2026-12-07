@@ -15,6 +15,7 @@
 //   join()           another device, with what was in the setup code
 //   sync()           one round
 //   devices()        the devices that belong, as far as this one can tell
+//   inspect()        how sync is getting on, for showing to the curious
 //   leave()          stop syncing on this device
 //   replaceSecret()  with the recovery key: start a new epoch for the devices
 //                    to keep. This is how a device is removed, and how to get
@@ -63,10 +64,11 @@ import { generateDeviceKey, generateRecoveryKey, rootId as rootIdOf, unwrapSecre
 import {
   EPOCH_RE, DEVICE_RE, newEpochTail, epochName, entryName, makeEpochRecord, readEpochRecord, epochDeviceInfo, makeInvite, makeDeviceEntry, readDeviceEntry, resolveDevices,
 } from './epochs.js';
-import { SyncEngine } from './engine.js';
+import { SyncEngine, listed, tally } from './engine.js';
 
 const STATE_KEY = 'sync.device';
 const SEQ_RE = /^\d{10}$/;
+const FOLDER_RE = /^[0-9a-f]{32}\/$/; // a root or a vault, as a folder
 const credentialsName = (rootId, tail, n) => `${rootId}/storage/${tail}/${String(n).padStart(10, '0')}`;
 
 // reason:
@@ -411,6 +413,54 @@ export class DeviceSync {
       const state = await this._member();
       const record = await this._ownRecord(state);
       return tidy(await this._devices(state.rootId, record, state.epoch.secret));
+    });
+  }
+
+  // How sync is getting on, for showing to someone who wants to look under
+  // the covers: status(), what the engine has on record (see its inspect()),
+  // and where in the store this device works:
+  //
+  //   { setUp, removed, epoch, deviceId, name, oldCredentialsWork,
+  //     where, root, vault,
+  //     seq, since, compactAfter, cursors, retry, ignored, outbox, complete,
+  //     inventory }
+  //
+  // It changes nothing, holds no secrets or credentials, and is a
+  // description for people, not an interface to build on. On a device that
+  // is not set up there is only what status() gives.
+  //
+  // With `inventory`, the store is listed (nothing is fetched), to say what
+  // is there:
+  //
+  //   { devices, other,     the vault: see the engine's inspect()
+  //     membership,         { objects, bytes }: the epoch records, device
+  //                         entries and passed-on storage credentials
+  //     elsewhere }         [{ folder, objects, bytes }]: other folders beside
+  //                         these that look like sync's. An old vault that
+  //                         could not be cleared away, or other devices
+  //                         altogether that share the bucket and folder.
+  inspect({ inventory = false } = {}) {
+    return this._queued(async () => {
+      const status = await this.status();
+      const state = await this._load();
+      if (!state) return status;
+      const engine = await this._engine(state.epoch.secret);
+      const found = await engine.inspect({ inventory });
+      const root = `${this.prefix}${state.rootId}/`;
+      if (inventory) {
+        const membership = tally();
+        for (const item of await listed(this.objects, root)) tally(membership, item);
+        const elsewhere = [];
+        const { prefixes } = await this.objects.list({ prefix: this.prefix, delimiter: '/' });
+        for (const folder of prefixes) {
+          if (folder === root || folder === found.vault || !FOLDER_RE.test(folder.slice(this.prefix.length))) continue;
+          const sum = tally();
+          for (const item of await listed(this.objects, folder)) tally(sum, item);
+          elsewhere.push({ folder, ...sum });
+        }
+        Object.assign(found.inventory, { membership, elsewhere });
+      }
+      return { ...status, where: this.where, root, ...found };
     });
   }
 
