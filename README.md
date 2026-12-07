@@ -78,18 +78,27 @@ of its methods.
 Any S3-compatible storage with read-after-write consistency. The credentials
 need to get, put, delete and list objects in the bucket (or the folder).
 
-For the web app, the bucket must also allow cross-origin requests from where
-the app is served. On AWS, as the bucket's CORS configuration:
+For the web app and the Windows app, the bucket must also allow cross-origin
+requests from their origins: `https://todo-alternative.com`, where the web app
+is served, and `https://app.todoalternative.com`, the name the Windows app
+serves its copy of the web app under (it runs in WebView2, which enforces CORS
+as a browser does). The Android and iOS apps make their requests natively and
+need no CORS rule. On AWS, as the bucket's CORS configuration:
 
 ```json
 [
   {
-    "AllowedOrigins": ["https://where-the-app-is-served.example"],
+    "AllowedOrigins": ["https://todo-alternative.com", "https://app.todoalternative.com"],
     "AllowedMethods": ["GET", "PUT", "DELETE"],
-    "AllowedHeaders": ["*"]
+    "AllowedHeaders": ["*"],
+    "MaxAgeSeconds": 3600
   }
 ]
 ```
+
+`MaxAgeSeconds` is how long a browser may reuse a preflight answer; Chromium
+caps it at two hours. A self-hosted web app is served from its own address,
+which goes in `AllowedOrigins` instead of the first.
 
 ## Tests
 
