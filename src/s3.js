@@ -68,6 +68,7 @@ const unescapeXml = (s) => s.replace(/&(lt|gt|quot|apos|amp|#(\d+)|#x([0-9a-fA-F
   return { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[name];
 });
 const xmlAll = (xml, re) => [...xml.matchAll(re)].map((m) => unescapeXml(m[1]));
+const numberOrNull = (n) => (Number.isFinite(n) ? n : null);
 const xmlOne = (xml, tag) => xmlAll(xml, new RegExp(`<${tag}>([^<]*)</${tag}>`, 'g'))[0];
 
 export class S3Client {
@@ -103,10 +104,13 @@ export class S3Client {
 
   // Keys starting with `prefix`, in order, after `startAfter` if given. With
   // delimiter '/', keys with a further '/' are not returned; instead each
-  // distinct "folder" is returned once in `prefixes`.
-  async list({ prefix = '', startAfter = '', delimiter = '' } = {}) {
+  // distinct "folder" is returned once in `prefixes`. With `details`, there
+  // is also `objects`: for each key, { key, size, lastModified }, in bytes and
+  // ms, either of them null if the store did not say.
+  async list({ prefix = '', startAfter = '', delimiter = '', details = false } = {}) {
     const keys = [];
     const prefixes = [];
+    const objects = [];
     let token = null;
     do {
       const query = { 'list-type': '2', prefix };
@@ -114,11 +118,16 @@ export class S3Client {
       if (token) query['continuation-token'] = token;
       else if (startAfter) query['start-after'] = startAfter;
       const xml = await (await this._request('GET', '', { query })).text();
-      keys.push(...xmlAll(xml, /<Contents>[\s\S]*?<Key>([^<]*)<\/Key>/g));
+      for (const [, item] of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+        const key = xmlOne(item, 'Key');
+        if (key === undefined) continue;
+        keys.push(key);
+        if (details) objects.push({ key, size: numberOrNull(Number(xmlOne(item, 'Size') ?? NaN)), lastModified: numberOrNull(Date.parse(xmlOne(item, 'LastModified') ?? '')) });
+      }
       prefixes.push(...xmlAll(xml, /<CommonPrefixes>\s*<Prefix>([^<]*)<\/Prefix>/g));
       token = xmlOne(xml, 'IsTruncated') === 'true' ? xmlOne(xml, 'NextContinuationToken') : null;
     } while (token);
-    return { keys, prefixes };
+    return details ? { keys, prefixes, objects } : { keys, prefixes };
   }
 
   async _request(method, key, { query = {}, body = null, allow404 = false } = {}) {

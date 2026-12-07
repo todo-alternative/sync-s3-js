@@ -38,6 +38,23 @@ const DEVICE_RE = /^[0-9a-f-]{36}$/;
 const seqName = (n) => String(n).padStart(10, '0');
 const DAY = 24 * 3600 * 1000;
 
+// Everything under a prefix, as [{ key, size, lastModified }], with nulls
+// where the store does not say (see memory-store.js).
+export async function listed(objects, prefix) {
+  const { keys, objects: details } = await objects.list({ prefix, details: true });
+  return details ?? keys.map((key) => ({ key, size: null, lastModified: null }));
+}
+
+// A count of objects and their total size, which is null once any object's
+// size is not known. tally() starts one; tally(sum, item) adds to it.
+export function tally(sum = { objects: 0, bytes: 0 }, item = null) {
+  if (item) {
+    sum.objects++;
+    sum.bytes = sum.bytes === null || item.size === null ? null : sum.bytes + item.size;
+  }
+  return sum;
+}
+
 export class SyncEngine {
   // replica: a store-js Replica.
   // objects: the object store (S3Client, or anything with the same four methods).
@@ -66,6 +83,7 @@ export class SyncEngine {
     this.unknownEnvelope = unknownEnvelope;
     this.now = now;
     this.complete = false;
+    this._ran = false;
     this._queue = Promise.resolve();
   }
 
@@ -91,7 +109,69 @@ export class SyncEngine {
     // Whether this device now holds everything the store did when the round
     // began: nothing was left for later, and nothing is waiting to be retried.
     this.complete = sawEverything && !Object.keys(state.retry).length;
+    this._ran = true;
     return result;
+  }
+
+  // What the engine has on record, for showing to someone who wants to see
+  // how sync is getting on. It changes nothing, here or in the store, and
+  // what it returns is a description for people, not an interface to build
+  // on: it may change whenever the engine does.
+  //
+  //   { vault,         the folder in the store that holds the vault
+  //     seq,           the number of the last object this device wrote
+  //     since, compactAfter,  objects gone by since the last compaction, and
+  //                    how many bring on the next
+  //     cursors,       for each other device, the last of its objects merged here
+  //     retry,         [{ key, since, tries }]: could not be read, being tried again
+  //     ignored,       [key]: could not be read, and given up on
+  //     outbox,        how many records wait to be sent
+  //     complete,      whether, after the last round, this device held all the
+  //                    store did; null if this engine has not run a round
+  //     inventory }    null unless asked for
+  //
+  // With `inventory`, the store is listed (and nothing fetched), to say what
+  // is in the vault:
+  //
+  //   { devices: [{ id, objects, bytes, first, last, lastModified }],
+  //     other: { objects, bytes } }
+  //
+  // one for each device's folder, with the numbers of its first and last
+  // objects and when the newest was written; and whatever else is there.
+  // `bytes` and `lastModified` are null if the store does not tell.
+  async inspect({ inventory = false } = {}) {
+    const all = await this.replica.getMeta(STATE_KEY);
+    const state = all?.targets?.[this.target] ?? {};
+    return {
+      vault: this.root,
+      seq: state.seq ?? 0,
+      since: state.since ?? 0,
+      compactAfter: this.compactAfter,
+      cursors: { ...state.cursors },
+      retry: Object.entries(state.retry ?? {}).map(([key, { since, tries }]) => ({ key, since, tries })),
+      ignored: Object.keys(state.ignored ?? {}),
+      outbox: (await this.replica.outbox()).entries.length,
+      complete: this._ran ? this.complete : null,
+      inventory: inventory ? await this._inventory() : null,
+    };
+  }
+
+  async _inventory() {
+    const devices = new Map();
+    const other = tally();
+    for (const item of await listed(this.objects, this.root)) {
+      const [device, name, ...more] = item.key.slice(this.root.length).split('/');
+      if (!DEVICE_RE.test(device) || !SEQ_RE.test(name ?? '') || more.length) {
+        tally(other, item);
+        continue;
+      }
+      if (!devices.has(device)) devices.set(device, { id: device, ...tally(), first: Number(name), last: Number(name), lastModified: null });
+      const d = devices.get(device);
+      tally(d, item);
+      d.last = Number(name); // listings are in order
+      if (item.lastModified !== null && item.lastModified > (d.lastModified ?? -Infinity)) d.lastModified = item.lastModified;
+    }
+    return { devices: [...devices.values()], other };
   }
 
   // State is kept per target: { seq, cursors, since, retry, ignored }
