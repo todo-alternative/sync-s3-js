@@ -87,7 +87,7 @@ Any S3-compatible storage with read-after-write consistency. The credentials
 need to get, put, delete and list objects in the bucket (or the folder).
 
 For the web app and the Windows app, the bucket must also allow cross-origin
-requests from their origins: `https://todo-alternative.com`, where the web app
+requests from their origins: `https://app.todo-alternative.com`, where the web app
 is served, and `https://app.todoalternative.com`, the name the Windows app
 serves its copy of the web app under (it runs in WebView2, which enforces CORS
 as a browser does). The Android and iOS apps make their requests natively and
@@ -96,7 +96,7 @@ need no CORS rule. On AWS, as the bucket's CORS configuration:
 ```json
 [
   {
-    "AllowedOrigins": ["https://todo-alternative.com", "https://app.todoalternative.com"],
+    "AllowedOrigins": ["https://app.todo-alternative.com", "https://app.todoalternative.com"],
     "AllowedMethods": ["GET", "PUT", "DELETE"],
     "AllowedHeaders": ["*"],
     "MaxAgeSeconds": 3600
