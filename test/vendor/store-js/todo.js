@@ -1,8 +1,9 @@
 // The task manager's data model, on top of a Replica.
 //
-// Three record types:
+// Four record types:
 //
-//   list  { name, order, createdAt, deleted }
+//   list  { name, groupId, order, createdAt, deleted }
+//   group { name, order, createdAt, deleted }
 //   task  { listId, title, note, important, completedAt, myDay, myDayOrder,
 //           dueDate, reminder, repeat, order, createdAt, deleted }
 //   step  { taskId, title, completed, order, createdAt, deleted }
@@ -12,6 +13,11 @@
 // - Every task belongs to a list. The built-in "Tasks" list has the fixed id
 //   INBOX and no record of its own, so every device agrees on it without
 //   having to sync anything.
+// - A list may be in a group: `groupId` is the group's id, or null. Groups
+//   hold lists only, not other groups. A list whose group does not exist
+//   (deleted, or not heard of yet) is read as being in none.
+// - Groups and the lists in no group share one order, so they can be mixed;
+//   the lists in a group are ordered among themselves.
 // - `myDay` holds the date the task was added to My Day. It is in My Day only
 //   while that is today's date, so My Day empties itself overnight.
 // - `completedAt` is a time (ms) or null. `dueDate` is 'YYYY-MM-DD' or null.
@@ -111,9 +117,16 @@ export class TodoStore {
 
   // ------------------------------------------------------------ lists
 
-  // The user's own lists, in order. The built-in Tasks list is not included.
+  // The user's own lists, in the order they are shown: a group's lists are
+  // where the group is. The built-in Tasks list is not included.
   lists() {
     return this._index().lists;
+  }
+
+  // The same lists with the groups they are in, in the order shown: each item
+  // is { list } for a list in no group, or { group, lists }.
+  outline() {
+    return this._index().outline;
   }
 
   hasList(id) {
@@ -124,15 +137,17 @@ export class TodoStore {
     return this._index().listById.get(id) ?? null;
   }
 
-  createList(name) {
+  // New lists go last in the group given, or last of all.
+  createList(name, { groupId = null } = {}) {
+    if (groupId !== null && !this.getGroup(groupId)) throw new Error(`No such group: ${groupId}`);
     const id = newId();
-    const lists = this.lists();
     this.replica.commit([{
       id,
       type: 'list',
       fields: {
         name: text(name).trim() || 'Untitled list',
-        order: keyBetween(lists.at(-1)?.order ?? null, null),
+        groupId,
+        order: keyBetween(this._siblings(groupId).at(-1)?.order ?? null, null),
         createdAt: this.now(),
         deleted: false,
       },
@@ -151,10 +166,68 @@ export class TodoStore {
     this.replica.commit([{ id, type: 'list', fields: { deleted: true } }]);
   }
 
-  // Move a list to just ahead of list `before`, or to the end if null.
-  moveList(id, { before = null } = {}) {
-    if (!this.getList(id)) return;
-    this._place('list', this.lists(), id, before);
+  // Move a list to just ahead of `before`, or to the end if null. `groupId` is
+  // the group to put it in, or null for none; left out, it stays in the one it
+  // is in. `before` is a list in that group or, for none, a list in no group
+  // or a group.
+  moveList(id, { before = null, groupId } = {}) {
+    const list = this.getList(id);
+    if (!list) return;
+    const to = groupId === undefined ? list.groupId : groupId;
+    if (to !== null && !this.getGroup(to)) throw new Error(`No such group: ${to}`);
+    this._place('list', this._siblings(to), id, before, { fields: to === list.groupId ? {} : { groupId: to } });
+  }
+
+  // ------------------------------------------------------------ groups of lists
+
+  getGroup(id) {
+    return this._index().groupById.get(id) ?? null;
+  }
+
+  // New groups go last, and are empty.
+  createGroup(name) {
+    const id = newId();
+    this.replica.commit([{
+      id,
+      type: 'group',
+      fields: {
+        name: text(name).trim() || 'Untitled group',
+        order: keyBetween(this._siblings(null).at(-1)?.order ?? null, null),
+        createdAt: this.now(),
+        deleted: false,
+      },
+    }]);
+    return id;
+  }
+
+  renameGroup(id, name) {
+    const clean = text(name).trim();
+    if (!clean || !this.getGroup(id)) return;
+    this.replica.commit([{ id, type: 'group', fields: { name: clean } }]);
+  }
+
+  // Move a group to just ahead of `before` (a group, or a list in no group),
+  // or to the end if null.
+  moveGroup(id, { before = null } = {}) {
+    if (!this.getGroup(id)) return;
+    this._place('group', this._siblings(null), id, before);
+  }
+
+  // Delete a group but not its lists, which take its place. (One added to it
+  // meanwhile on another device ends up in no group too: see above.)
+  deleteGroup(id) {
+    if (!this.getGroup(id)) return;
+    const siblings = this._siblings(null);
+    const lists = this._siblings(id);
+    const at = siblings.findIndex((s) => s.id === id);
+    const keys = this._keysFor(siblings.filter((s) => s.id !== id), at, lists);
+    const changes = [{ id, type: 'group', fields: { deleted: true } }];
+    for (const { id: listId } of lists) {
+      changes.push({ id: listId, type: 'list', fields: { groupId: null, order: keys.get(listId) } });
+      keys.delete(listId);
+    }
+    for (const s of siblings) if (keys.has(s.id)) changes.push({ id: s.id, type: s.type, fields: { order: keys.get(s.id) } });
+    this.replica.commit(changes);
   }
 
   // ------------------------------------------------------------ tasks
@@ -340,7 +413,7 @@ export class TodoStore {
   moveInMyDay(id, { before = null } = {}) {
     const task = this.getTask(id);
     if (!task?.myDay) return;
-    this._place('task', this.tasksIn('myday').open, id, before, 'myDayOrder');
+    this._place('task', this.tasksIn('myday').open, id, before, { field: 'myDayOrder' });
   }
 
   // ------------------------------------------------------------ views
@@ -520,26 +593,46 @@ export class TodoStore {
     return keyBetween(null, this.tasksIn('myday').open[0]?.myDayOrder ?? null);
   }
 
+  // What is ordered together, as [{ id, type, order }]: the lists in a group,
+  // or for null the groups and the lists in no group.
+  _siblings(groupId) {
+    const { outline, groupById } = this._index();
+    if (groupId !== null) return groupById.has(groupId) ? outline.find((o) => o.group?.id === groupId).lists.map((l) => ({ id: l.id, type: 'list', order: l.order })) : [];
+    return outline.map(({ list, group }) => (group ? { id: group.id, type: 'group', order: group.order } : { id: list.id, type: 'list', order: list.order }));
+  }
+
+  // Order keys (id -> key) that put `items` at index `at` among `others`,
+  // which are sorted and do not include them. Others are given a new key only
+  // if there is no room between the two neighbours.
+  _keysFor(others, at, items, field = 'order') {
+    let key = others[at - 1]?.[field] ?? null;
+    const next = others[at]?.[field] ?? null;
+    const keys = new Map();
+    if ((key !== null && next !== null && key >= next) || others.some((s) => s[field] === null)) {
+      // Two neighbours share a key: two devices each generated it without
+      // seeing the other's. There is no room between them, so renumber. The
+      // same if a sibling has no key at all (only in My Day).
+      key = null;
+      for (const s of [...others.slice(0, at), ...items, ...others.slice(at)]) keys.set(s.id, (key = keyBetween(key, null)));
+    } else {
+      for (const s of items) keys.set(s.id, (key = keyBetween(key, next)));
+    }
+    return keys;
+  }
+
   // Give `id` an order key that puts it just ahead of `beforeId` among
-  // `siblings` (which are sorted, and include the item itself). `field` is
-  // the key that orders them.
-  _place(type, siblings, id, beforeId, field = 'order') {
+  // `siblings` (which are sorted, and may include the item itself). `field` is
+  // the key that orders them; `fields` is what else to write to the item.
+  _place(type, siblings, id, beforeId, { field = 'order', fields = {} } = {}) {
     if (id === beforeId) return;
     const others = siblings.filter((s) => s.id !== id);
     let at = beforeId === null ? others.length : others.findIndex((s) => s.id === beforeId);
     if (at < 0) at = others.length;
-    const prev = others[at - 1]?.[field] ?? null;
-    const next = others[at]?.[field] ?? null;
-    if ((prev !== null && next !== null && prev >= next) || others.some((s) => s[field] === null)) {
-      // Two neighbours share a key: two devices each generated it without
-      // seeing the other's. There is no room between them, so renumber. The
-      // same if a sibling has no key at all (only in My Day).
-      others.splice(at, 0, { id });
-      let key = null;
-      this.replica.commit(others.map((s) => ({ id: s.id, type, fields: { [field]: (key = keyBetween(key, null)) } })));
-      return;
-    }
-    this.replica.commit([{ id, type, fields: { [field]: keyBetween(prev, next) } }]);
+    const keys = this._keysFor(others, at, [{ id }], field);
+    const types = new Map(others.map((s) => [s.id, s.type ?? type]));
+    this.replica.commit([...keys].map(([key, value]) => ({
+      id: key, type: types.get(key) ?? type, fields: { ...(key === id ? fields : {}), [field]: value },
+    })));
   }
 
   _index() {
@@ -547,6 +640,7 @@ export class TodoStore {
     if (this._idx?.today === today) return this._idx;
 
     const listById = new Map();
+    const groupById = new Map();
     const taskById = new Map();
     const stepById = new Map();
     const lastMyDay = new Map(); // task id -> the date it was last in My Day, if not today
@@ -554,7 +648,9 @@ export class TodoStore {
       const f = r.f;
       if (f.deleted) continue;
       if (r.type === 'list') {
-        listById.set(r.id, { id: r.id, name: text(f.name), order: orderOf(f.order), createdAt: timeOf(f.createdAt) });
+        listById.set(r.id, { id: r.id, name: text(f.name), groupId: text(f.groupId) || null, order: orderOf(f.order), createdAt: timeOf(f.createdAt) });
+      } else if (r.type === 'group') {
+        groupById.set(r.id, { id: r.id, name: text(f.name), order: orderOf(f.order), createdAt: timeOf(f.createdAt) });
       } else if (r.type === 'task') {
         const completedAt = Number.isFinite(f.completedAt) ? f.completedAt : null;
         if (isDate(f.myDay) && f.myDay !== today) lastMyDay.set(r.id, f.myDay);
@@ -596,10 +692,21 @@ export class TodoStore {
     }
     for (const task of taskById.values()) task.steps.sort(compareOrder);
 
+    const inGroup = new Map([...groupById.keys()].map((id) => [id, []]));
+    const top = [...groupById.values()];
+    for (const list of listById.values()) {
+      if (!groupById.has(list.groupId)) list.groupId = null;
+      (inGroup.get(list.groupId) ?? top).push(list);
+    }
+    for (const lists of inGroup.values()) lists.sort(compareOrder);
+    const outline = top.sort(compareOrder).map((item) => (groupById.get(item.id) === item ? { group: item, lists: inGroup.get(item.id) } : { list: item }));
+
     this._idx = {
       today,
-      lists: [...listById.values()].sort(compareOrder),
+      outline,
+      lists: outline.flatMap((o) => o.lists ?? [o.list]),
       listById,
+      groupById,
       taskById,
       stepById,
       lastMyDay,

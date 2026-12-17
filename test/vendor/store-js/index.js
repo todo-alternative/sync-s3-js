@@ -8,5 +8,5 @@ export { mergeRecord, isRecord } from './record.js';
 export { localDate, toJsDate, addDays, dueBucket, isDate } from './dates.js';
 export { newId, derivedId } from './ids.js';
 export { readRepeat, nextDue, weekday, REPEAT_UNITS, MAX_INTERVAL } from './repeat.js';
-export { importMsTodo, summarizeMsTodoDump, isMsTodoDump, MSTODO_DUMP_SNIPPET } from './import/mstodo.js';
+export { importMsTodo, summarizeMsTodoDump, listMsTodoAccounts, isMsTodoDump, MSTODO_DUMP_SNIPPET } from './import/mstodo.js';
 export { htmlToText } from './import/html.js';

@@ -178,3 +178,13 @@ still reads it so. Make it anew only when one of those formats changes.
 `test/vectors.test.mjs` fails if the other files no longer match the code. If a
 change is meant to alter them, regenerate them, and treat it as a change to
 the shared format: the ports must follow.
+
+## License
+
+Copyright (c) 2026 Bozeman Pass, Inc. The source is available to read, review
+and test, and to host for yourself or within your own organization, but it is
+not open source: it may not be offered to others as a service, redistributed,
+or used to make another product. The terms are in [LICENSE.txt](LICENSE.txt),
+the same one as the [web app](../web-app)'s:
+change them together. The reasons are in
+[decision 33](../overview/docs/decisions.md).
