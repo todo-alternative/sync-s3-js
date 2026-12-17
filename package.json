@@ -2,6 +2,7 @@
   "name": "@todo-alternative/sync-s3",
   "version": "0.1.0",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE.txt",
   "description": "Encrypted sync between a user's devices through S3-compatible object storage, for todo-alternative. No dependencies.",
   "type": "module",
   "exports": {

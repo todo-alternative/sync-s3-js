@@ -1,0 +1,135 @@
+Todo Alternative Source-Available License, version 1.0
+
+Copyright (c) 2026 Bozeman Pass, Inc. All rights reserved, except as granted
+below.
+
+This is not an open source license. In short, and without changing the terms
+that follow: you may use the app, read and test its code, and host it for
+yourself or within your own organization. You may not offer it to others, or
+use its code to make something else.
+
+
+1. Definitions
+
+"We" and "us" mean Bozeman Pass, Inc.
+
+The "software" is the source code and other files that this license comes
+with, or that refer to it, and any part of them, in whatever form we provide
+them.
+
+The "official app" is the Todo Alternative app as we, or someone we have
+authorized, provide it, including at https://app.todo-alternative.com.
+
+"You" means the person using these permissions or, if they do so on behalf of
+an organization, that organization.
+
+Your "organization" is a company or other body, together with the entities it
+controls, is controlled by, or is under common control with. Its "members"
+are its employees, its individual contractors working for it, and, for a
+school, club or similar body, its students, volunteers and individual
+members. People are not members only because they are customers or users of, or
+subscribers to, a product or service.
+
+
+2. Using the official app
+
+You may use the official app for any purpose, including at work and for
+commercial purposes. This includes the copies your browser or device makes in
+the course of using it.
+
+
+3. Review
+
+You may copy, read, analyze, build, run and test the software, and modify
+your own copies of it, in order to:
+
+(a) examine its security, privacy, correctness or quality;
+
+(b) check that the official app matches the software; or
+
+(c) report problems, or suggest changes, to us.
+
+You may publish what you find, with the excerpts of the software and the test
+code needed to explain or demonstrate it. You may use tools and services,
+including AI tools, to help with a review.
+
+
+4. Hosting it yourself
+
+You may install, run and host the software:
+
+(a) as an individual, for yourself, your family and your household; or
+
+(b) as an organization, for its members, including for commercial purposes.
+
+You may make the copies this needs, including the copies delivered to the
+browsers of those people, and may modify the software as needed to deploy it
+in your environment or to correct a security problem. You may have a supplier
+run it for you, on the supplier's infrastructure, if the supplier does so only
+on your behalf and only for the people listed above.
+
+
+5. What is not allowed
+
+Except as sections 2 to 4 allow, you may not:
+
+(a) provide the software, or access to it, to anyone else, whether hosted,
+    managed, installed or in any other form, and whether or not for a fee.
+    In particular, you may not offer it to the public, or to your customers,
+    as a service;
+
+(b) publish, distribute, sublicense or sell the software or modified versions
+    of it;
+
+(c) copy, adapt or translate the software, by hand or with automated tools
+    including AI tools, to make another product or service; or
+
+(d) remove or obscure the copyright and license notices in the software.
+
+Each copy of the software you make or pass on, other than an excerpt or a copy
+a browser makes, must include this license. An excerpt must say where it came
+from.
+
+
+6. Independent work
+
+This license covers the software, not the ideas in it. It does not restrict
+anyone from creating a similar or compatible product independently, without
+copying or adapting the software, nor from using the data formats and
+protocols the software uses in order to work with it.
+
+
+7. Other rights
+
+This license does not limit fair use, or any other right you have under the
+law that a license cannot limit. Nor does it limit the rights that the terms of
+a service where we publish the software, such as GitHub, give to users of that
+service within it.
+
+This license gives no right to use our names, logos or trademarks, including
+"Todo Alternative", except to refer truthfully to the official app or to the
+software.
+
+Parts of the software that are marked as under another license are under that
+license instead. We may also offer the software under other terms: ask us at
+https://www.bozemanpass.com.
+
+We grant no other rights, by implication or otherwise.
+
+
+8. Ending of these permissions
+
+If you break these terms, your permissions under this license end. They are
+restored if you stop, and correct what you did, within 30 days of first being
+told of it by us. If you break the terms again after that, your permissions
+end at once and are not restored unless we agree.
+
+
+9. No warranty and no liability
+
+As far as the law allows, the software is provided as it is, without any
+warranty or condition, express or implied, including those of
+merchantability, fitness for a particular purpose and non-infringement. As
+far as the law allows, we will not be liable to you for any damages arising
+from this license or from the software or its use, under any kind of legal
+claim.

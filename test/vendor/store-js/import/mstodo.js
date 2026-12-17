@@ -3,7 +3,11 @@
 // The source is a dump of the local database that the To Do web app
 // (to-do.live.com / to-do.office.com) keeps in the browser: an object
 //
-//   { 'todo_<account id>': { lists: [...], tasks: [...], steps: [...], ... } }
+//   { 'todo_<account id>': { lists: [...], listGroups: [...], tasks: [...], steps: [...], ... } }
+//
+// with one entry for each account that has been used in that browser: To Do
+// may leave an account's database behind, no longer kept up to date, after the
+// user changes to another. The entries do not say whose they are.
 //
 // as produced by the snippet in MSTODO_DUMP_SNIPPET, which the user runs in
 // that page's developer console. Microsoft's official API was not usable for
@@ -19,6 +23,10 @@
 //   ones since deleted. Importing again adds what is new and never undoes
 //   local changes.
 // - Microsoft's default list becomes the built-in Tasks list.
+// - Groups of lists come across with the lists in them, but a list that is
+//   already here is not put in one, and a group whose lists are all here
+//   already is left out: it would be empty. Files made before December 2026
+//   have no names for groups, and their lists come in no group.
 // - Brought across: titles, notes (as plain text), importance, completion,
 //   due dates, My Day, steps, and the manual order of lists and tasks.
 // - A reminder at a time still to come becomes the task's reminder. One
@@ -53,7 +61,7 @@ export const MSTODO_DUMP_SNIPPET = `(async () => {
       r.onerror = () => rej(r.error);
     });
     out[name] = {};
-    for (const store of ['lists', 'tasks', 'steps', 'linkedEntities']) {
+    for (const store of ['lists', 'listGroups', 'tasks', 'steps', 'linkedEntities']) {
       if (!db.objectStoreNames.contains(store)) continue;
       out[name][store] = await new Promise((res, rej) => {
         const r = db.transaction(store).objectStore(store).getAll();
@@ -73,20 +81,37 @@ export const MSTODO_DUMP_SNIPPET = `(async () => {
 
 const isRows = (v) => Array.isArray(v) && v.every((r) => r && typeof r === 'object');
 
-// The account's data within a dump, or null if this is not a dump. If the
-// browser held more than one account, the one with the most tasks is used.
-function findAccount(data) {
-  if (!data || typeof data !== 'object') return null;
-  let best = null;
-  for (const [name, db] of Object.entries(data)) {
-    if (!name.startsWith('todo_') || !db || !isRows(db.lists) || !isRows(db.tasks)) continue;
-    if (!best || db.tasks.length > best.tasks.length) best = db;
+// When anything in an account's data last changed (ms), or null.
+function lastChanged(db) {
+  let latest = null;
+  for (const task of db.tasks) {
+    const at = instant(task.last_modified_at) ?? instant(task.created_at);
+    if (at !== null && (latest === null || at > latest)) latest = at;
   }
-  return best;
+  return latest;
+}
+
+// The accounts in a dump, as [{ id, db, lastChanged }], the most recently
+// changed first: the likeliest to be the one the user was signed in to.
+function accounts(data) {
+  if (!data || typeof data !== 'object') return [];
+  return Object.entries(data)
+    .filter(([name, db]) => name.startsWith('todo_') && db && isRows(db.lists) && isRows(db.tasks))
+    .map(([id, db]) => ({ id, db, lastChanged: lastChanged(db) }))
+    .sort((a, b) => (b.lastChanged ?? -Infinity) - (a.lastChanged ?? -Infinity) || b.db.tasks.length - a.db.tasks.length);
+}
+
+// The data of account `id` within a dump or, for null, of the first.
+function findAccount(data, id = null) {
+  const all = accounts(data);
+  if (!all.length) throw new Error('This is not a Microsoft To Do export file');
+  const found = id === null ? all[0] : all.find((a) => a.id === id);
+  if (!found) throw new Error(`No such account in this file: ${id}`);
+  return found.db;
 }
 
 export function isMsTodoDump(data) {
-  return findAccount(data) !== null;
+  return accounts(data).length > 0;
 }
 
 // ---- reading Microsoft's values
@@ -151,42 +176,56 @@ const sourceId = (row) => text(row.remote_id) || text(row.id) || text(row.local_
 const byPositionDesc = (a, b) => (b.position ?? 0) - (a.position ?? 0);
 const byPositionAsc = (a, b) => (a.position ?? 0) - (b.position ?? 0);
 
-// What a dump contains, without importing it:
-//   { lists, open, completed, oldestCompleted, newestCompleted }
-// (the last two are 'YYYY-MM-DD' or null)
-export function summarizeMsTodoDump(data) {
-  const account = findAccount(data);
-  if (!account) throw new Error('This is not a Microsoft To Do export file');
-  const done = account.tasks.filter((t) => t.completed).map((t) => day(t.completed_at)).filter(Boolean).sort();
+// What an account's data contains.
+function summarize(db) {
+  const done = db.tasks.filter((t) => t.completed).map((t) => day(t.completed_at)).filter(Boolean).sort();
   return {
-    lists: account.lists.length,
-    open: account.tasks.filter((t) => !t.completed).length,
-    completed: account.tasks.filter((t) => t.completed).length,
+    lists: db.lists.length,
+    open: db.tasks.filter((t) => !t.completed).length,
+    completed: db.tasks.filter((t) => t.completed).length,
     oldestCompleted: done[0] ?? null,
     newestCompleted: done.at(-1) ?? null,
   };
 }
 
+// What a dump contains, without importing it:
+//   { lists, open, completed, oldestCompleted, newestCompleted }
+// (the last two are 'YYYY-MM-DD' or null), for `account` (an id from
+// listMsTodoAccounts) or the first one there.
+export function summarizeMsTodoDump(data, { account = null } = {}) {
+  return summarize(findAccount(data, account));
+}
+
+// The accounts in a dump, the most recently changed first, each as
+//   { id, lastChanged, ...what summarizeMsTodoDump gives }
+// where lastChanged is a time (ms) or null. If there is more than one, the
+// user should be asked which to import.
+export function listMsTodoAccounts(data) {
+  return accounts(data).map(({ id, db, lastChanged: at }) => ({ id, lastChanged: at, ...summarize(db) }));
+}
+
 // Import a dump into a TodoStore.
 //
+// account: the id of the account to import, from listMsTodoAccounts. null (the
+//   default) is the first of them.
 // completedSince: 'YYYY-MM-DD'. Tasks completed before that day are left
 //   out. null (the default) imports them all.
 //
 // Resolves to a summary:
-//   { lists, tasks, steps: { added, existing }, reminders, repeating,
+//   { groups, lists, tasks, steps: { added, existing }, reminders, repeating,
 //     skippedOldCompleted, keptForLater: { repeating, reminders }, notImported: { attachments } }
 // where `reminders` counts open tasks that came with a reminder still to
 // come, `repeating` open tasks that repeat, and keptForLater counts open
 // tasks whose repeat rule, or reminder, of a kind not understood here was
 // stored but will not act.
-export async function importMsTodo(store, data, { completedSince = null } = {}) {
-  const account = findAccount(data);
-  if (!account) throw new Error('This is not a Microsoft To Do export file');
+export async function importMsTodo(store, data, { account: accountId = null, completedSince = null } = {}) {
+  const account = findAccount(data, accountId);
   if (completedSince !== null && !isDate(completedSince)) throw new TypeError(`Bad date: ${completedSince}`);
   const { replica } = store;
   const now = store.now();
   const changes = [];
   const result = {
+    groups: { added: 0, existing: 0 },
     lists: { added: 0, existing: 0 },
     tasks: { added: 0, existing: 0 },
     steps: { added: 0, existing: 0 },
@@ -205,18 +244,44 @@ export async function importMsTodo(store, data, { completedSince = null } = {}) 
     changes.push({ id, type, fields });
   };
 
-  // ---- lists, in the order they were shown, after any lists already here
+  // ---- groups and lists, in the order they were shown, after any already
+  // here. Groups have positions among those of the lists in no group.
+  const groups = (isRows(account.listGroups) ? account.listGroups : []).map((row) => ({ row, lists: [] }));
   const listIds = new Map(); // Microsoft's list id -> ours
-  let listOrder = store.lists().at(-1)?.order ?? null;
-  for (const list of [...account.lists].sort(byPositionDesc)) {
-    if (list.is_default_folder || list.id === 'inbox') {
-      listIds.set(list.id, INBOX);
+  const top = [...groups];
+  for (const row of account.lists) {
+    if (row.is_default_folder || row.id === 'inbox') {
+      listIds.set(row.id, INBOX);
       continue;
     }
-    const id = await idFor('list', sourceId(list));
-    listIds.set(list.id, id);
-    listOrder = keyBetween(listOrder, null);
-    add('lists', 'list', id, { name: text(list.title).trim() || 'Untitled list', order: listOrder, createdAt: now, deleted: false });
+    const id = await idFor('list', sourceId(row));
+    listIds.set(row.id, id);
+    const group = groups.find((g) => (row.parent_group_id && row.parent_group_id === g.row.id)
+      || (row.remote_parent_group_id && row.remote_parent_group_id === g.row.remote_id));
+    (group?.lists ?? top).push({ row, id });
+  }
+  const shown = (items) => items.sort((a, b) => byPositionDesc(a.row, b.row));
+  const addList = ({ row, id }, groupId, order) => add('lists', 'list', id, {
+    name: text(row.title).trim() || 'Untitled list', groupId, order, createdAt: now, deleted: false,
+  });
+  let topOrder = null;
+  for (const item of store.outline()) topOrder = (item.group ?? item.list).order;
+  for (const item of shown(top)) {
+    if (!item.lists) {
+      topOrder = keyBetween(topOrder, null);
+      addList(item, null, topOrder);
+      continue;
+    }
+    const groupId = await idFor('group', sourceId(item.row));
+    if (!replica.get(groupId) && item.lists.length && item.lists.every((l) => replica.get(l.id))) continue;
+    topOrder = keyBetween(topOrder, null);
+    add('groups', 'group', groupId, { name: text(item.row.title).trim() || 'Untitled group', order: topOrder, createdAt: now, deleted: false });
+    // After any lists put in the group here since an earlier import.
+    let order = store.getGroup(groupId) ? store.outline().find((o) => o.group?.id === groupId).lists.at(-1)?.order ?? null : null;
+    for (const list of shown(item.lists)) {
+      order = keyBetween(order, null);
+      addList(list, groupId, order);
+    }
   }
 
   // ---- tasks, each list in its manual order
