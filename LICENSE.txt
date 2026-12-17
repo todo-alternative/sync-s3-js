@@ -17,8 +17,10 @@ The "software" is the source code and other files that this license comes
 with, or that refer to it, and any part of them, in whatever form we provide
 them.
 
-The "official app" is the Todo Alternative app as we, or someone we have
-authorized, provide it, including at https://app.todo-alternative.com.
+The "official app" is any Todo Alternative app or program as we, or someone we
+have authorized, provide it: on the web, including at
+https://app.todo-alternative.com, or for phones, watches, desktop computers or
+the command line.
 
 "You" means the person using these permissions or, if they do so on behalf of
 an organization, that organization.
@@ -34,8 +36,9 @@ subscribers to, a product or service.
 2. Using the official app
 
 You may use the official app for any purpose, including at work and for
-commercial purposes. This includes the copies your browser or device makes in
-the course of using it.
+commercial purposes, and have scripts and other software, including AI agents,
+use it for you. This includes installing it on the devices and systems you use
+it on, and the copies your browser or device makes in the course of using it.
 
 
 3. Review
