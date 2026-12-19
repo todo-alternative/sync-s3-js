@@ -35,9 +35,9 @@ export function normalizeStorage(input) {
   try {
     endpoint = new URL(clean(c.endpoint));
   } catch {
-    throw new Error('The storage address must be a web address, like https://s3.example.com');
+    throw new Error('The URL must be a web address, like https://s3.example.com');
   }
-  if (!['http:', 'https:'].includes(endpoint.protocol)) throw new Error('The storage address must start with https:// or http://');
+  if (!['http:', 'https:'].includes(endpoint.protocol)) throw new Error('The URL must start with https:// or http://');
   const bucket = clean(c.bucket);
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,62}$/.test(bucket)) throw new Error('Enter the bucket name');
   const prefix = clean(c.prefix).replace(/^\/+|\/+$/g, '');
