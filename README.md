@@ -147,6 +147,25 @@ S3_TEST_ENDPOINT=http://localhost:9100 S3_TEST_ACCESS_KEY=testaccesskey \
 The variables it reads are listed at the top of `test/real-s3.test.mjs`, so it
 can be pointed at any other server or service the same way.
 
+CI also runs it against a hosted service, DigitalOcean Spaces, in a
+DigitalOcean account used for nothing else, so that a leaked key reaches only
+test data. It enters the storage as the web site's setup help tells people to:
+path addressing, and the region left at its default. To set it up, in that
+account:
+
+1. Create a bucket for this alone. Optionally, give it a lifecycle rule that
+   deletes objects after a day or two: each run deletes what it wrote, but a
+   run that is cancelled midway leaves its `test-…` prefix behind.
+2. Create an access key with **Limited access**: that bucket only, with
+   **Read/Write/Delete**. It cannot create buckets, so the job sets
+   `S3_TEST_CREATE_BUCKET=false`.
+3. In this repository's settings, add the variables `SPACES_ENDPOINT` (such as
+   `https://sfo3.digitaloceanspaces.com`, without the bucket's name in front)
+   and `SPACES_BUCKET`, and the secrets `SPACES_ACCESS_KEY` and
+   `SPACES_SECRET_KEY`.
+
+Without them the job passes, with a warning that it was left out.
+
 ## Test vectors for other implementations
 
 The native apps have their own ports of this code, and must encrypt, name,

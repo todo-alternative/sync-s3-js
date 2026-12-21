@@ -3,7 +3,7 @@
 //
 //   S3_TEST_ENDPOINT=http://localhost:9100 S3_TEST_BUCKET=sync-test \
 //   S3_TEST_ACCESS_KEY=... S3_TEST_SECRET_KEY=... [S3_TEST_REGION=us-east-1] \
-//   [S3_TEST_ADDRESSING=virtual] npm test
+//   [S3_TEST_ADDRESSING=virtual] [S3_TEST_CREATE_BUCKET=false] npm test
 //
 // For example against SeaweedFS, which is what CI uses (run from this
 // repository; the credentials are the ones in test/seaweedfs-s3.json):
@@ -12,8 +12,10 @@
 //     chrislusf/seaweedfs server -s3 -s3.config=/etc/seaweedfs/s3.json
 //   S3_TEST_ENDPOINT=http://localhost:9100 S3_TEST_ACCESS_KEY=testaccesskey \
 //     S3_TEST_SECRET_KEY=testsecretkey npm test
-// With path addressing the bucket is created if it does not exist. Everything
-// written goes under a fresh prefix and is deleted afterwards.
+// With path addressing the bucket is created if it does not exist, unless
+// S3_TEST_CREATE_BUCKET=false: a hosted service's key limited to one bucket
+// cannot create one. Everything written goes under a fresh prefix and is
+// deleted afterwards.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { S3Client, signRequest, sha256Hex, generateSecret } from '../src/index.js';
@@ -30,6 +32,7 @@ const settings = env.S3_TEST_ENDPOINT && {
   secretAccessKey: env.S3_TEST_SECRET_KEY,
   addressing: env.S3_TEST_ADDRESSING || 'path',
 };
+const createsBucket = settings && settings.addressing === 'path' && env.S3_TEST_CREATE_BUCKET !== 'false';
 const prefix = `test-${Date.now().toString(36)}`;
 
 // Also waits for the server to be ready, since it may have only just started.
@@ -54,7 +57,7 @@ async function createBucket() {
 }
 
 test('against a real S3-compatible server', { skip: settings ? false : 'S3_TEST_ENDPOINT is not set' }, async (t) => {
-  if (settings.addressing === 'path') await createBucket();
+  if (createsBucket) await createBucket();
   const s3 = new S3Client(settings);
   // A server that has only just started can answer before it is able to store
   // anything: a first write may fail, or (seen with SeaweedFS) be accepted and

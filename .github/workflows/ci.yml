@@ -55,3 +55,37 @@ jobs:
       - name: Server log
         if: failure() && steps.seaweedfs.outcome == 'success'
         run: docker logs seaweedfs
+
+  # The same test against a hosted service, DigitalOcean Spaces, in a
+  # DigitalOcean account used only for this, with a key limited to one
+  # bucket. Path addressing and the default region, as the storage setup help
+  # on the web site tells people to enter it. Without the secrets the job
+  # passes with a warning.
+  spaces:
+    name: Against DigitalOcean Spaces
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      S3_TEST_ENDPOINT: ${{ vars.SPACES_ENDPOINT }}
+      S3_TEST_BUCKET: ${{ vars.SPACES_BUCKET }}
+      S3_TEST_ACCESS_KEY: ${{ secrets.SPACES_ACCESS_KEY }}
+      S3_TEST_SECRET_KEY: ${{ secrets.SPACES_SECRET_KEY }}
+      S3_TEST_CREATE_BUCKET: 'false'
+    steps:
+      - name: Check the settings
+        id: settings
+        run: |
+          if [ -n "$S3_TEST_ENDPOINT" ] && [ -n "$S3_TEST_BUCKET" ] && [ -n "$S3_TEST_ACCESS_KEY" ] && [ -n "$S3_TEST_SECRET_KEY" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Not tested against DigitalOcean Spaces: set the variables SPACES_ENDPOINT and SPACES_BUCKET and the secrets SPACES_ACCESS_KEY and SPACES_SECRET_KEY (README, \"Tests\")."
+          fi
+      - uses: actions/checkout@v7
+        if: steps.settings.outputs.ready == 'true'
+      - uses: actions/setup-node@v7
+        if: steps.settings.outputs.ready == 'true'
+        with:
+          node-version: lts/*
+          package-manager-cache: false
+      - run: node --test test/real-s3.test.mjs
+        if: steps.settings.outputs.ready == 'true'
