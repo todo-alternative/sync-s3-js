@@ -412,8 +412,45 @@ export class DeviceSync {
       if (recovery) return tidy((await this._withRecovery(recovery)).devices);
       const state = await this._member();
       const record = await this._ownRecord(state);
-      return tidy(await this._devices(state.rootId, record, state.epoch.secret));
+      const devices = await this._devices(state.rootId, record, state.epoch.secret);
+      await this._progress(state, devices);
+      return tidy(devices);
     });
+  }
+
+  // A receipt signs its full name and the exact encrypted credential update.
+  // Only a completed round using the accepted update can issue one.
+  async _confirm(state, names) {
+    const { rootId, epoch, passedOn } = state;
+    const base = `confirm/${epoch.tail}/`;
+    const send = async (stage, update) => {
+      const path = `${base}${stage}/${this.replica.deviceId}`;
+      if (names.has(path)) return;
+      const name = `${rootId}/${path}`;
+      const signature = await sign(state.keys.signKey, utf8(name + ':' + update));
+      await this.objects.put(this.prefix + name, signature);
+    };
+    if (Number(epoch.tail.slice(0, 10)) > 1) await send('vault', '');
+    if (passedOn && passedOn.n === state.credentialsSeen) await send(passedOn.n, passedOn.bytes);
+  }
+
+  async _progress(state, devices) {
+    const { rootId, epoch, passedOn } = state;
+    const rotating = Number(epoch.tail.slice(0, 10)) > 1;
+    if (!rotating && !state.credentialsSeen) return;
+    const { names } = await this._list(rootId);
+    const n = Math.max(state.credentialsSeen ?? 0, ...this._credentialNumbers(names, epoch.tail));
+    for (const d of devices) {
+      const confirmed = async (stage, update) => {
+        const path = `confirm/${epoch.tail}/${stage}/${d.id}`;
+        if (!names.has(path)) return false;
+        const name = `${rootId}/${path}`;
+        const signature = await this.objects.get(this.prefix + name);
+        return signature && await verify(d.sign, signature, utf8(name + ':' + update));
+      };
+      const storage = n && passedOn?.n === n && await confirmed(n, passedOn.bytes);
+      d.rotation = storage ? 'storage' : rotating && await confirmed('vault', '') ? 'vault' : 'pending';
+    }
   }
 
   // How sync is getting on, for showing to someone who wants to look under
@@ -536,6 +573,7 @@ export class DeviceSync {
           await this._deleteAll(`${this.prefix}${vaultId}/`);
           await this._deleteAll(`${this.prefix}${rootId}/devices/${old.tail}/`);
           await this._deleteAll(`${this.prefix}${rootId}/storage/${old.tail}/`);
+          await this._deleteAll(`${this.prefix}${rootId}/confirm/${old.tail}/`);
           for (const t of tails) if (t < tail) await this.objects.delete(this.prefix + epochName(rootId, t));
         } catch {
           warnings.push('The old copy in the storage could not be deleted.');
@@ -617,7 +655,11 @@ export class DeviceSync {
       await this._adoptCredentials(state, names);
       await this._checkSuperseded(state, names);
     }
-    const result = await (await this._engine(state.epoch.secret)).sync();
+    const engine = await this._engine(state.epoch.secret);
+    const result = await engine.sync();
+    if (!result.warnings.length && engine.complete) {
+      await this._confirm(state, names);
+    }
     return { ...result, epoch: Number(state.epoch.tail.slice(0, 10)) };
   }
 
