@@ -101,6 +101,37 @@ test('a recovery kit gets back in on a new device', async () => {
   assert.throws(() => decodeRecoveryKit(`todo-alternative-recovery-2.${toBase64Url(utf8(JSON.stringify({ storage, recovery: { ...recovery, unlock: '' } })))}`), /incomplete or damaged/);
 });
 
+test('rotation confirmations require a completed sync and the right device signature', async () => {
+  const { objects, accepted, devices: [phone, laptop, tablet], kit } = await household(['Phone', 'Laptop', 'Tablet']);
+  const { recovery } = decodeRecoveryKit(kit);
+  const progress = async () => Object.fromEntries((await phone.device.devices()).map(d => [d.name, d.rotation]));
+  await phone.device.replaceSecret({ recovery, keep: [laptop.id] });
+  await phone.sync();
+  assert.deepEqual(await progress(), { Phone: 'vault', Laptop: 'pending' });
+  await laptop.sync();
+  assert.deepEqual(await progress(), { Phone: 'vault', Laptop: 'vault' });
+
+  accepted.add(JSON.stringify(NEW));
+  await phone.device.changeCredentials(NEW);
+  await phone.sync();
+  assert.deepEqual(await progress(), { Phone: 'storage', Laptop: 'vault' });
+  const receipt = [...objects.objects.keys()].find(k => k.includes('/confirm/') && k.endsWith('/1/' + phone.id));
+  const forged = receipt.replace(phone.id, laptop.id);
+  await objects.put(forged, await objects.get(receipt));
+  assert.equal((await progress()).Laptop, 'vault');
+  await objects.delete(forged);
+  await laptop.sync();
+  assert.equal((await progress()).Laptop, 'storage');
+
+  const next = { ...NEW, accessKeyId: 'another-key' };
+  accepted.add(JSON.stringify(next));
+  await phone.device.changeCredentials(next);
+  assert.deepEqual(await progress(), { Phone: 'vault', Laptop: 'vault' });
+  await phone.sync();
+  await laptop.sync();
+  assert.deepEqual(await progress(), { Phone: 'storage', Laptop: 'storage' });
+});
+
 test('new storage credentials are passed on to the other devices', async () => {
   const { objects, accepted, used, devices: [phone, laptop, tablet], kit, ...p } = await household(['Phone', 'Laptop', 'Tablet']);
   const { recovery } = decodeRecoveryKit(kit);
